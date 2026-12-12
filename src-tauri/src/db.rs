@@ -17,6 +17,39 @@ pub struct Clip {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Todo {
+    pub id: i64,
+    pub title: String,
+    pub notes: Option<String>,
+    pub tag: Option<String>,
+    pub priority: i64,
+    pub due_at: Option<i64>,
+    pub completed: bool,
+    pub recurring: Option<String>,
+    pub sort_order: Option<i64>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewTodoInput {
+    pub title: String,
+    pub notes: Option<String>,
+    pub tag: Option<String>,
+    pub priority: Option<i64>,
+    pub due_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateTodoInput {
+    pub id: i64,
+    pub title: String,
+    pub notes: Option<String>,
+    pub tag: Option<String>,
+    pub priority: i64,
+    pub due_at: Option<i64>,
+}
+
 pub struct Database {
     conn: Mutex<Connection>,
 }
@@ -87,6 +120,33 @@ fn row_to_clip(row: &rusqlite::Row<'_>) -> rusqlite::Result<Clip> {
     })
 }
 
+fn row_to_todo(row: &rusqlite::Row<'_>) -> rusqlite::Result<Todo> {
+    let completed_int: i64 = row.get(6)?;
+    Ok(Todo {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        notes: row.get(2)?,
+        tag: row.get(3)?,
+        priority: row.get(4)?,
+        due_at: row.get(5)?,
+        completed: completed_int != 0,
+        recurring: row.get(7)?,
+        sort_order: row.get(8)?,
+        created_at: row.get(9)?,
+    })
+}
+
+fn normalize_optional_text(value: Option<String>) -> Option<String> {
+    value.and_then(|s| {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    })
+}
+
 impl Database {
     /// Initializes the SQLite database at `~/.local/share/cliptask/data.db` with `0600` permissions.
     pub fn init() -> Result<Self, String> {
@@ -151,6 +211,9 @@ impl Database {
               sort_order INTEGER,
               created_at INTEGER NOT NULL
             );
+
+            CREATE INDEX IF NOT EXISTS idx_todos_order
+              ON todos(completed ASC, priority DESC, due_at ASC, created_at DESC, id DESC);
 
             CREATE TABLE IF NOT EXISTS subtasks (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -327,6 +390,121 @@ impl Database {
             .map_err(|e| format!("Failed to delete clip {id}: {e}"))?;
         Ok(())
     }
+
+    fn fetch_todo_by_id(conn: &Connection, id: i64) -> Result<Option<Todo>, String> {
+        conn.query_row(
+            "SELECT id, title, notes, tag, priority, due_at, completed, recurring, sort_order, created_at
+             FROM todos WHERE id = ?1",
+            params![id],
+            row_to_todo,
+        )
+        .optional()
+        .map_err(|e| format!("Failed to fetch todo {id}: {e}"))
+    }
+
+    pub fn list_todos(&self) -> Result<Vec<Todo>, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, notes, tag, priority, due_at, completed, recurring, sort_order, created_at
+                 FROM todos
+                 ORDER BY completed ASC,
+                          priority DESC,
+                          CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC,
+                          due_at ASC,
+                          created_at DESC,
+                          id DESC",
+            )
+            .map_err(|e| format!("Failed to prepare list_todos: {e}"))?;
+
+        let rows = stmt
+            .query_map([], row_to_todo)
+            .map_err(|e| format!("Failed to query todos: {e}"))?;
+
+        let mut todos = Vec::new();
+        for row in rows {
+            todos.push(row.map_err(|e| format!("Failed to read todo row: {e}"))?);
+        }
+        Ok(todos)
+    }
+
+    pub fn add_todo(&self, input: NewTodoInput) -> Result<Todo, String> {
+        let title = input.title.trim().to_string();
+        if title.is_empty() {
+            return Err("Todo title cannot be empty".to_string());
+        }
+        let priority = input.priority.unwrap_or(2).clamp(1, 3);
+        let notes = normalize_optional_text(input.notes);
+        let tag = normalize_optional_text(input.tag);
+        let now = now_millis();
+
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        conn.execute(
+            "INSERT INTO todos (title, notes, tag, priority, due_at, completed, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
+            params![title, notes, tag, priority, input.due_at, now],
+        )
+        .map_err(|e| format!("Failed to add todo: {e}"))?;
+
+        let id = conn.last_insert_rowid();
+        Self::fetch_todo_by_id(&conn, id)?
+            .ok_or_else(|| "Inserted todo disappeared unexpectedly".to_string())
+    }
+
+    pub fn update_todo(&self, input: UpdateTodoInput) -> Result<Todo, String> {
+        let title = input.title.trim().to_string();
+        if title.is_empty() {
+            return Err("Todo title cannot be empty".to_string());
+        }
+        let priority = input.priority.clamp(1, 3);
+        let notes = normalize_optional_text(input.notes);
+        let tag = normalize_optional_text(input.tag);
+
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let changed = conn
+            .execute(
+                "UPDATE todos
+                 SET title = ?1, notes = ?2, tag = ?3, priority = ?4, due_at = ?5
+                 WHERE id = ?6",
+                params![title, notes, tag, priority, input.due_at, input.id],
+            )
+            .map_err(|e| format!("Failed to update todo {}: {e}", input.id))?;
+
+        if changed == 0 {
+            return Err(format!("Todo {} not found", input.id));
+        }
+
+        Self::fetch_todo_by_id(&conn, input.id)?
+            .ok_or_else(|| format!("Todo {} not found after update", input.id))
+    }
+
+    pub fn toggle_complete(&self, id: i64) -> Result<Todo, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let changed = conn
+            .execute(
+                "UPDATE todos SET completed = CASE WHEN completed = 0 THEN 1 ELSE 0 END WHERE id = ?1",
+                params![id],
+            )
+            .map_err(|e| format!("Failed to toggle completion for todo {id}: {e}"))?;
+
+        if changed == 0 {
+            return Err(format!("Todo {id} not found"));
+        }
+
+        Self::fetch_todo_by_id(&conn, id)?
+            .ok_or_else(|| format!("Todo {id} not found after toggle"))
+    }
+
+    pub fn delete_todo(&self, id: i64) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let changed = conn
+            .execute("DELETE FROM todos WHERE id = ?1", params![id])
+            .map_err(|e| format!("Failed to delete todo {id}: {e}"))?;
+        if changed == 0 {
+            return Err(format!("Todo {id} not found"));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -400,5 +578,112 @@ mod tests {
 
         db.delete_clip(clip.id).unwrap();
         assert!(db.get_clip(clip.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn adds_and_lists_todos_in_priority_and_due_order() {
+        let db = Database::new_in_memory().unwrap();
+        let low = db
+            .add_todo(NewTodoInput {
+                title: "Low priority".into(),
+                notes: None,
+                tag: Some("  chore  ".into()),
+                priority: Some(1),
+                due_at: Some(1000),
+            })
+            .unwrap();
+        assert_eq!(low.tag.as_deref(), Some("chore"));
+
+        let high_later = db
+            .add_todo(NewTodoInput {
+                title: "High later".into(),
+                notes: Some("  details  ".into()),
+                tag: None,
+                priority: Some(3),
+                due_at: Some(2000),
+            })
+            .unwrap();
+        let high_sooner = db
+            .add_todo(NewTodoInput {
+                title: "High sooner".into(),
+                notes: None,
+                tag: None,
+                priority: Some(3),
+                due_at: Some(1000),
+            })
+            .unwrap();
+        let high_nodue = db
+            .add_todo(NewTodoInput {
+                title: "High no due".into(),
+                notes: None,
+                tag: None,
+                priority: Some(99), // clamped to 3
+                due_at: None,
+            })
+            .unwrap();
+        assert_eq!(high_nodue.priority, 3);
+
+        db.toggle_complete(high_sooner.id).unwrap();
+
+        let list = db.list_todos().unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0].id, high_later.id);
+        assert_eq!(list[1].id, high_nodue.id);
+        assert_eq!(list[2].id, low.id);
+        assert_eq!(list[3].id, high_sooner.id);
+        assert!(list[3].completed);
+    }
+
+    #[test]
+    fn rejects_empty_todo_title() {
+        let db = Database::new_in_memory().unwrap();
+        let err = db
+            .add_todo(NewTodoInput {
+                title: "   ".into(),
+                notes: None,
+                tag: None,
+                priority: None,
+                due_at: None,
+            })
+            .unwrap_err();
+        assert!(err.contains("empty"));
+    }
+
+    #[test]
+    fn updates_toggles_and_deletes_todo() {
+        let db = Database::new_in_memory().unwrap();
+        let todo = db
+            .add_todo(NewTodoInput {
+                title: "Draft report".into(),
+                notes: None,
+                tag: Some("work".into()),
+                priority: None,
+                due_at: None,
+            })
+            .unwrap();
+        assert_eq!(todo.priority, 2);
+        assert!(!todo.completed);
+
+        let updated = db
+            .update_todo(UpdateTodoInput {
+                id: todo.id,
+                title: "Final report".into(),
+                notes: Some("Send to team".into()),
+                tag: Some("".into()),
+                priority: 3,
+                due_at: Some(5000),
+            })
+            .unwrap();
+        assert_eq!(updated.title, "Final report");
+        assert_eq!(updated.notes.as_deref(), Some("Send to team"));
+        assert_eq!(updated.tag, None);
+        assert_eq!(updated.priority, 3);
+        assert_eq!(updated.due_at, Some(5000));
+
+        let toggled = db.toggle_complete(todo.id).unwrap();
+        assert!(toggled.completed);
+
+        db.delete_todo(todo.id).unwrap();
+        assert!(db.list_todos().unwrap().is_empty());
     }
 }

@@ -28,6 +28,11 @@ pub fn run() {
             commands::toggle_pin_clip,
             commands::delete_clip,
             commands::get_history_limit,
+            commands::list_todos,
+            commands::add_todo,
+            commands::update_todo,
+            commands::toggle_complete,
+            commands::delete_todo,
         ])
         .run(tauri::generate_context!())
         .expect("Error while running ClipTask");

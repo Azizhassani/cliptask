@@ -1,5 +1,5 @@
 use crate::clipboard::ClipboardHandle;
-use crate::db::{Clip, Database};
+use crate::db::{Clip, Database, NewTodoInput, Todo, UpdateTodoInput};
 use std::sync::Arc;
 use tauri::State;
 
@@ -38,4 +38,29 @@ pub fn delete_clip(id: i64, db: State<'_, Arc<Database>>) -> Result<(), String> 
 #[tauri::command]
 pub fn get_history_limit(db: State<'_, Arc<Database>>) -> Result<i64, String> {
     db.get_history_limit()
+}
+
+#[tauri::command]
+pub fn list_todos(db: State<'_, Arc<Database>>) -> Result<Vec<Todo>, String> {
+    db.list_todos()
+}
+
+#[tauri::command]
+pub fn add_todo(input: NewTodoInput, db: State<'_, Arc<Database>>) -> Result<Todo, String> {
+    db.add_todo(input)
+}
+
+#[tauri::command]
+pub fn update_todo(input: UpdateTodoInput, db: State<'_, Arc<Database>>) -> Result<Todo, String> {
+    db.update_todo(input)
+}
+
+#[tauri::command]
+pub fn toggle_complete(id: i64, db: State<'_, Arc<Database>>) -> Result<Todo, String> {
+    db.toggle_complete(id)
+}
+
+#[tauri::command]
+pub fn delete_todo(id: i64, db: State<'_, Arc<Database>>) -> Result<(), String> {
+    db.delete_todo(id)
 }

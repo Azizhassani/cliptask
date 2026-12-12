@@ -40,3 +40,55 @@ export async function onNewClip(
     handler(event.payload);
   });
 }
+
+export type TodoPriority = 1 | 2 | 3;
+
+export interface Todo {
+  id: number;
+  title: string;
+  notes: string | null;
+  tag: string | null;
+  priority: TodoPriority;
+  due_at: number | null;
+  completed: boolean;
+  recurring: string | null;
+  sort_order: number | null;
+  created_at: number;
+}
+
+export interface NewTodoInput {
+  title: string;
+  notes?: string | null;
+  tag?: string | null;
+  priority?: TodoPriority;
+  due_at?: number | null;
+}
+
+export interface UpdateTodoInput {
+  id: number;
+  title: string;
+  notes?: string | null;
+  tag?: string | null;
+  priority: TodoPriority;
+  due_at?: number | null;
+}
+
+export async function listTodos(): Promise<Todo[]> {
+  return invoke<Todo[]>("list_todos");
+}
+
+export async function addTodo(input: NewTodoInput): Promise<Todo> {
+  return invoke<Todo>("add_todo", { input });
+}
+
+export async function updateTodo(input: UpdateTodoInput): Promise<Todo> {
+  return invoke<Todo>("update_todo", { input });
+}
+
+export async function toggleComplete(id: number): Promise<Todo> {
+  return invoke<Todo>("toggle_complete", { id });
+}
+
+export async function deleteTodo(id: number): Promise<void> {
+  return invoke<void>("delete_todo", { id });
+}

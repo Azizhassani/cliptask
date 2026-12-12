@@ -60,3 +60,68 @@ body,
     background: var(--scrollbar-track);
   }
 }
+
+.todo-checkbox {
+  --checkbox-size: 1.15rem;
+  --checkbox-icon-size: 0.72rem;
+  --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'></polyline></svg>");
+
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  inline-size: var(--checkbox-size);
+  block-size: var(--checkbox-size);
+  flex-shrink: 0;
+  margin: 0;
+  border-radius: 0.375rem;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  background-color: var(--bg-inset);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+
+  &::before {
+    content: "";
+    inline-size: var(--checkbox-icon-size);
+    block-size: var(--checkbox-icon-size);
+    background-color: white;
+    mask: var(--icon-check) no-repeat center / contain;
+    scale: 0;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: scale 150ms ease;
+    }
+
+    @media (forced-colors: active) {
+      background-color: CanvasText;
+    }
+  }
+
+  &:hover {
+    border-color: var(--accent-bright);
+  }
+
+  &:checked {
+    border-color: var(--accent);
+    background-color: var(--accent);
+  }
+
+  &:checked::before {
+    scale: 1;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-bright);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+input[type="date"] {
+  color-scheme: dark;
+}
