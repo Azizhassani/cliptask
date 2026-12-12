@@ -1,0 +1,27 @@
+[package]
+name = "cliptask"
+version = "0.1.0"
+description = "Lightweight tray-resident clipboard history and todo manager"
+authors = ["Aziz"]
+edition = "2021"
+
+[lib]
+name = "cliptask_lib"
+crate-type = ["rlib"]
+
+[profile.dev]
+debug = 0
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+arboard = { version = "3", features = ["wayland-data-control", "image-data"] }
+sha2 = "0.10"
+dirs = "5"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png"] }

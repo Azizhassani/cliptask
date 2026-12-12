@@ -1,0 +1,12 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri
+src-tauri/target/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
