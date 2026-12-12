@@ -99,6 +99,7 @@ export function TodoPanel() {
   function handleTitleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape" && title) {
+      e.preventDefault();
       setTitle("");
       setTitleInvalid(false);
     }

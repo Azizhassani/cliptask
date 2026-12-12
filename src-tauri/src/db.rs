@@ -240,6 +240,18 @@ impl Database {
         Ok(())
     }
 
+    /// Returns a setting value by key, if present.
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to query setting '{key}': {e}"))
+    }
+
     /// Returns the configured clipboard history limit (default 20, minimum 1).
     pub fn get_history_limit(&self) -> Result<i64, String> {
         let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;

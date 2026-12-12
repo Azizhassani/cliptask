@@ -1,7 +1,9 @@
 use crate::clipboard::ClipboardHandle;
 use crate::db::{Clip, Database, NewTodoInput, Todo, UpdateTodoInput};
+use crate::hotkey::{HotkeyManager, HotkeyStatus};
+use crate::window::WindowController;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub fn list_clips(db: State<'_, Arc<Database>>) -> Result<Vec<Clip>, String> {
@@ -63,4 +65,14 @@ pub fn toggle_complete(id: i64, db: State<'_, Arc<Database>>) -> Result<Todo, St
 #[tauri::command]
 pub fn delete_todo(id: i64, db: State<'_, Arc<Database>>) -> Result<(), String> {
     db.delete_todo(id)
+}
+
+#[tauri::command]
+pub fn hide_window(app: AppHandle, window_ctrl: State<'_, Arc<WindowController>>) {
+    window_ctrl.hide(&app);
+}
+
+#[tauri::command]
+pub fn get_hotkey_status(hotkey: State<'_, Arc<HotkeyManager>>) -> HotkeyStatus {
+    hotkey.status()
 }

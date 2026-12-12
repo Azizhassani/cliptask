@@ -1,19 +1,9 @@
+use crate::hotkey::HotkeyManager;
+use crate::window::WindowController;
+use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
-
-fn toggle_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let is_visible = window.is_visible().unwrap_or(false);
-        if is_visible {
-            let _ = window.hide();
-        } else {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
-    }
-}
+use tauri::Manager;
 
 pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show_hide = MenuItem::with_id(app, "show_hide", "Show / Hide ClipTask", true, None::<&str>)?;
@@ -26,8 +16,13 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "show_hide" => toggle_main_window(app),
-            "quit" => app.exit(0),
+            "show_hide" => {
+                app.state::<Arc<WindowController>>().toggle(app);
+            }
+            "quit" => {
+                app.state::<Arc<HotkeyManager>>().unregister(app);
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -37,7 +32,8 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                toggle_main_window(tray.app_handle());
+                let app = tray.app_handle();
+                app.state::<Arc<WindowController>>().toggle(app);
             }
         });
 

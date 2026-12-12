@@ -92,3 +92,17 @@ export async function toggleComplete(id: number): Promise<Todo> {
 export async function deleteTodo(id: number): Promise<void> {
   return invoke<void>("delete_todo", { id });
 }
+
+export interface HotkeyStatus {
+  backend: string;
+  shortcut: string;
+  active: boolean;
+}
+
+export async function hideWindow(): Promise<void> {
+  return invoke<void>("hide_window");
+}
+
+export async function getHotkeyStatus(): Promise<HotkeyStatus> {
+  return invoke<HotkeyStatus>("get_hotkey_status");
+}
