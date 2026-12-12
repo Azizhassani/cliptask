@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 const BLUR_GRACE_WINDOW: Duration = Duration::from_millis(300);
 
@@ -39,6 +39,7 @@ impl WindowController {
             let _ = window.unminimize();
             let _ = window.set_focus();
         }
+        let _ = app.emit("window:shown", ());
     }
 
     pub fn hide(&self, app: &AppHandle) {

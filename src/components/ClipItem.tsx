@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef } from "react";
+import { motion } from "framer-motion";
 import {
   Check,
   Code2,
@@ -20,6 +21,9 @@ import { cn } from "@/lib/utils";
 
 interface ClipItemProps {
   clip: Clip;
+  isSelected: boolean;
+  copiedFeedback?: boolean;
+  onSelect: () => void;
   onCopy: (id: number) => Promise<void>;
   onTogglePin: (id: number) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
@@ -48,32 +52,59 @@ function formatRelativeTime(timestampMs: number): string {
 
 export function ClipItem({
   clip,
+  isSelected,
+  copiedFeedback = false,
+  onSelect,
   onCopy,
   onTogglePin,
   onDelete,
 }: ClipItemProps) {
-  const [justCopied, setJustCopied] = useState(false);
+  const itemRef = useRef<HTMLDivElement>(null);
   const { label, Icon } = TYPE_META[clip.content_type] ?? TYPE_META.text;
   const displayPreview = clip.preview ?? clip.content;
 
-  async function handleCardClick() {
-    await onCopy(clip.id);
-    setJustCopied(true);
-    window.setTimeout(() => setJustCopied(false), 1200);
-  }
+  useEffect(() => {
+    if (isSelected) {
+      itemRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [isSelected]);
 
   return (
-    <div
+    <motion.div
+      ref={itemRef}
+      layout="position"
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
+      role="option"
+      aria-selected={isSelected}
+      onMouseEnter={onSelect}
       className={cn(
-        "group relative rounded-xl border bg-[#151720] transition-colors duration-150 hover:bg-[#1c1f2b]",
-        clip.pinned
-          ? "border-[#8b5cf6]/45 shadow-[0_0_0_1px_rgba(139,92,246,0.12)]"
-          : "border-white/[0.08]",
+        "glass-card group relative overflow-hidden rounded-xl border transition-colors duration-150",
+        isSelected
+          ? "border-[#8b5cf6]/60 bg-[#1c1f2b]/95 ring-1 ring-[#8b5cf6]/45"
+          : clip.pinned
+            ? "border-[#8b5cf6]/40 shadow-[0_0_0_1px_rgba(139,92,246,0.12)]"
+            : "border-white/[0.08]",
       )}
     >
+      {(isSelected || clip.pinned) && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute inset-y-2 left-0 w-0.5 rounded-r-full",
+            isSelected ? "bg-[#a78bfa]" : "bg-[#8b5cf6]/70",
+          )}
+        />
+      )}
+
       <button
         type="button"
-        onClick={handleCardClick}
+        onClick={() => {
+          onSelect();
+          void onCopy(clip.id);
+        }}
         className="w-full cursor-pointer rounded-xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]"
       >
         <div className="mb-2 flex items-center justify-between gap-2 pr-16">
@@ -81,7 +112,7 @@ export function ClipItem({
             <span
               className={cn(
                 "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
-                clip.pinned
+                clip.pinned || isSelected
                   ? "bg-[#8b5cf6]/20 text-[#a78bfa]"
                   : "bg-white/[0.05] text-[#8e93a4]",
               )}
@@ -98,7 +129,7 @@ export function ClipItem({
             )}
           </div>
           <span className="shrink-0 text-[11px] text-[#8e93a4]">
-            {justCopied ? (
+            {copiedFeedback ? (
               <span className="inline-flex items-center gap-1 font-medium text-[#a78bfa]">
                 <Check className="h-3 w-3" />
                 Copied
@@ -157,7 +188,7 @@ export function ClipItem({
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {clip.pinned ? "Unpin clip" : "Pin clip"}
+            {clip.pinned ? "Unpin clip (P)" : "Pin clip (P)"}
           </TooltipContent>
         </Tooltip>
 
@@ -177,9 +208,9 @@ export function ClipItem({
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Delete clip</TooltipContent>
+          <TooltipContent>Delete clip (Del)</TooltipContent>
         </Tooltip>
       </div>
-    </div>
+    </motion.div>
   );
 }

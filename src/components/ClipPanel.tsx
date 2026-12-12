@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { ClipboardList, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence } from "framer-motion";
+import { ClipboardList } from "lucide-react";
 import { ClipItem } from "@/components/ClipItem";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -12,12 +13,21 @@ import {
   togglePinClip,
   type Clip,
 } from "@/lib/api";
+import { isEditableTarget } from "@/lib/utils";
 
-export function ClipPanel() {
+interface ClipPanelProps {
+  isActive: boolean;
+  resetSignal: number;
+}
+
+export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
   const [clips, setClips] = useState<Clip[]>([]);
   const [historyLimit, setHistoryLimit] = useState<number>(20);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [copiedClipId, setCopiedClipId] = useState<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const refreshClips = useCallback(async () => {
     try {
@@ -56,28 +66,53 @@ export function ClipPanel() {
     return () => {
       active = false;
       if (unlisten) unlisten();
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
     };
   }, [refreshClips]);
 
-  async function handleCopy(id: number) {
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [resetSignal]);
+
+  useEffect(() => {
+    if (clips.length === 0) {
+      setSelectedIndex(0);
+    } else if (selectedIndex >= clips.length) {
+      setSelectedIndex(clips.length - 1);
+    }
+  }, [clips.length, selectedIndex]);
+
+  const handleCopy = useCallback(async (id: number) => {
     try {
       await copyClip(id);
+      setCopiedClipId(id);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedClipId(null);
+      }, 1200);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }
+  }, []);
 
-  async function handleTogglePin(id: number) {
-    try {
-      await togglePinClip(id);
-      await refreshClips();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }
+  const handleTogglePin = useCallback(
+    async (id: number) => {
+      try {
+        await togglePinClip(id);
+        await refreshClips();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [refreshClips],
+  );
 
-  async function handleDelete(id: number) {
+  const handleDelete = useCallback(async (id: number) => {
     try {
       await deleteClip(id);
       setClips((prev) => prev.filter((c) => c.id !== id));
@@ -85,7 +120,52 @@ export function ClipPanel() {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!isActive) return;
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
+      if (clips.length === 0) return;
+
+      const currentClip = clips[selectedIndex];
+
+      if (e.key === "ArrowDown" || e.key === "j") {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.min(prev + 1, clips.length - 1));
+      } else if (e.key === "ArrowUp" || e.key === "k") {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.max(prev - 1, 0));
+      } else if (e.key === "Enter" && currentClip) {
+        const target = e.target as HTMLElement | null;
+        if (target?.tagName === "BUTTON") return;
+        e.preventDefault();
+        void handleCopy(currentClip.id);
+      } else if ((e.key === "p" || e.key === "P") && currentClip) {
+        e.preventDefault();
+        void handleTogglePin(currentClip.id);
+      } else if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        currentClip
+      ) {
+        e.preventDefault();
+        void handleDelete(currentClip.id);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    isActive,
+    clips,
+    selectedIndex,
+    handleCopy,
+    handleTogglePin,
+    handleDelete,
+  ]);
 
   const pinnedCount = clips.filter((c) => c.pinned).length;
   const unpinnedCount = clips.length - pinnedCount;
@@ -94,7 +174,7 @@ export function ClipPanel() {
     <section className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-2.5">
         <div className="flex items-center gap-2 text-xs text-[#8e93a4]">
-          <span className="inline-block h-2 w-2 rounded-full bg-emerald-400/90" />
+          <span className="inline-block h-2 w-2 rounded-full bg-emerald-400/90 shadow-[0_0_8px_rgba(52,211,153,0.65)]" />
           <span>Watching clipboard</span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -108,19 +188,39 @@ export function ClipPanel() {
       </div>
 
       {error && (
-        <div className="mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+        >
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="flex flex-1 items-center justify-center text-sm text-[#8e93a4]">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#8b5cf6]" />
-          Loading clipboard history…
+        <div className="flex flex-1 flex-col gap-2.5 p-4" aria-busy="true">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="skeleton-pulse rounded-xl border border-white/[0.06] bg-[#151720]/70 p-3"
+            >
+              <div className="mb-2.5 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="h-6 w-6 rounded-md bg-white/[0.08]" />
+                  <div className="h-4 w-12 rounded-md bg-white/[0.08]" />
+                </div>
+                <div className="h-3 w-10 rounded bg-white/[0.06]" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="h-3.5 w-11/12 rounded bg-white/[0.07]" />
+                <div className="h-3.5 w-3/4 rounded bg-white/[0.05]" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : clips.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#151720] text-[#a78bfa]">
+          <div className="relative mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#8b5cf6]/30 bg-[#151720]/90 text-[#a78bfa] shadow-[0_0_28px_rgba(139,92,246,0.22)]">
             <ClipboardList className="h-5 w-5" />
           </div>
           <p className="text-sm font-medium text-[#f3f4f6]">
@@ -133,16 +233,25 @@ export function ClipPanel() {
         </div>
       ) : (
         <ScrollArea className="min-h-0 flex-1">
-          <div className="flex flex-col gap-2.5 p-4">
-            {clips.map((clip) => (
-              <ClipItem
-                key={clip.id}
-                clip={clip}
-                onCopy={handleCopy}
-                onTogglePin={handleTogglePin}
-                onDelete={handleDelete}
-              />
-            ))}
+          <div
+            role="listbox"
+            aria-label="Clipboard history"
+            className="flex flex-col gap-2.5 p-4"
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
+              {clips.map((clip, index) => (
+                <ClipItem
+                  key={clip.id}
+                  clip={clip}
+                  isSelected={index === selectedIndex}
+                  copiedFeedback={copiedClipId === clip.id}
+                  onSelect={() => setSelectedIndex(index)}
+                  onCopy={handleCopy}
+                  onTogglePin={handleTogglePin}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </AnimatePresence>
           </div>
         </ScrollArea>
       )}

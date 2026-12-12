@@ -106,3 +106,11 @@ export async function hideWindow(): Promise<void> {
 export async function getHotkeyStatus(): Promise<HotkeyStatus> {
   return invoke<HotkeyStatus>("get_hotkey_status");
 }
+
+export async function onWindowShown(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  return listen<unknown>("window:shown", () => {
+    handler();
+  });
+}

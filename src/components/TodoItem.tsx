@@ -1,4 +1,13 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { motion } from "framer-motion";
 import {
   AlertCircle,
   Calendar,
@@ -25,6 +34,10 @@ import { cn } from "@/lib/utils";
 
 interface TodoItemProps {
   todo: Todo;
+  isSelected: boolean;
+  editTriggerCount: number;
+  onSelect: () => void;
+  onEditingChange: (editing: boolean) => void;
   onToggleComplete: (id: number) => Promise<void>;
   onUpdate: (input: UpdateTodoInput) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
@@ -54,10 +67,17 @@ export const PRIORITY_OPTIONS: Array<{
 
 export function TodoItem({
   todo,
+  isSelected,
+  editTriggerCount,
+  onSelect,
+  onEditingChange,
   onToggleComplete,
   onUpdate,
   onDelete,
 }: TodoItemProps) {
+  const itemRef = useRef<HTMLDivElement>(null);
+  const prevEditTriggerRef = useRef(editTriggerCount);
+
   const checkboxId = useId();
   const editTitleId = useId();
   const editDueId = useId();
@@ -80,14 +100,38 @@ export function TodoItem({
   const dueInfo =
     todo.due_at != null ? formatDueDate(todo.due_at, todo.completed) : null;
 
-  function startEditing() {
+  const startEditing = useCallback(() => {
     setTitle(todo.title);
     setPriority(todo.priority);
     setDueDate(dueAtToDateInputValue(todo.due_at));
     setTag(todo.tag ?? "");
     setNotes(todo.notes ?? "");
     setEditing(true);
-  }
+  }, [todo]);
+
+  useEffect(() => {
+    onEditingChange(editing);
+    return () => {
+      if (editing) {
+        onEditingChange(false);
+      }
+    };
+  }, [editing, onEditingChange]);
+
+  useEffect(() => {
+    if (editTriggerCount !== prevEditTriggerRef.current) {
+      prevEditTriggerRef.current = editTriggerCount;
+      if (isSelected && !editing) {
+        startEditing();
+      }
+    }
+  }, [editTriggerCount, isSelected, editing, startEditing]);
+
+  useEffect(() => {
+    if (isSelected) {
+      itemRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [isSelected]);
 
   function handleEditKeyDown(e: KeyboardEvent<HTMLFormElement>) {
     if (e.key === "Escape") {
@@ -118,10 +162,14 @@ export function TodoItem({
 
   if (editing) {
     return (
-      <form
+      <motion.form
+        layout="position"
+        initial={{ opacity: 0, y: -4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onSubmit={handleSave}
         onKeyDown={handleEditKeyDown}
-        className="rounded-xl border border-[#8b5cf6]/45 bg-[#151720] p-3 shadow-[0_0_0_1px_rgba(139,92,246,0.12)]"
+        className="glass-card rounded-xl border border-[#8b5cf6]/55 p-3 ring-1 ring-[#8b5cf6]/30"
       >
         <div className="flex flex-col gap-2.5">
           <div>
@@ -239,21 +287,39 @@ export function TodoItem({
             </Button>
           </div>
         </div>
-      </form>
+      </motion.form>
     );
   }
 
   return (
-    <div
+    <motion.div
+      ref={itemRef}
+      layout="position"
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
+      role="option"
+      aria-selected={isSelected}
+      onMouseEnter={onSelect}
+      onClick={onSelect}
       className={cn(
-        "group relative rounded-xl border bg-[#151720] p-3 transition-colors duration-150 hover:bg-[#1c1f2b]",
-        todo.completed
-          ? "border-white/[0.05] opacity-70"
-          : todo.priority === 3
-            ? "border-amber-500/25"
-            : "border-white/[0.08]",
+        "glass-card group relative overflow-hidden rounded-xl border p-3 transition-colors duration-150",
+        isSelected
+          ? "border-[#8b5cf6]/60 bg-[#1c1f2b]/95 ring-1 ring-[#8b5cf6]/45"
+          : todo.completed
+            ? "border-white/[0.05] opacity-70"
+            : todo.priority === 3
+              ? "border-amber-500/25"
+              : "border-white/[0.08]",
       )}
     >
+      {isSelected && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-2 left-0 w-0.5 rounded-r-full bg-[#a78bfa]"
+        />
+      )}
       <div className="flex items-start gap-2.5 pr-14">
         <label
           htmlFor={checkboxId}
@@ -336,7 +402,7 @@ export function TodoItem({
               <Pencil className="h-3.5 w-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Edit todo</TooltipContent>
+          <TooltipContent>Edit todo (E)</TooltipContent>
         </Tooltip>
 
         <Tooltip>
@@ -352,9 +418,9 @@ export function TodoItem({
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Delete todo</TooltipContent>
+          <TooltipContent>Delete todo (Del)</TooltipContent>
         </Tooltip>
       </div>
-    </div>
+    </motion.div>
   );
 }
