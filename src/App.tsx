@@ -5,8 +5,9 @@ import {
   useAnimationControls,
   useReducedMotion,
 } from "framer-motion";
-import { CheckSquare, Clipboard, X } from "lucide-react";
+import { CheckSquare, Clipboard, Settings, X } from "lucide-react";
 import { ClipPanel } from "@/components/ClipPanel";
+import { SettingsPanel } from "@/components/SettingsPanel";
 import { TodoPanel } from "@/components/TodoPanel";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,12 +19,14 @@ import {
 import {
   getHotkeyStatus,
   hideWindow,
+  onHotkeyChanged,
   onWindowShown,
   type HotkeyStatus,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type ActiveTab = "clips" | "todos";
+type ActiveTab = "clips" | "todos" | "settings";
+const TAB_ORDER: ActiveTab[] = ["clips", "todos", "settings"];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("clips");
@@ -33,14 +36,17 @@ export function App() {
   const dismissingRef = useRef(false);
   const clipsTabRef = useRef<HTMLButtonElement>(null);
   const todosTabRef = useRef<HTMLButtonElement>(null);
+  const settingsTabRef = useRef<HTMLButtonElement>(null);
 
   const panelControls = useAnimationControls();
   const prefersReducedMotion = useReducedMotion();
 
   const clipsTabId = useId();
   const todosTabId = useId();
+  const settingsTabId = useId();
   const clipsPanelId = useId();
   const todosPanelId = useId();
+  const settingsPanelId = useId();
 
   const playShowAnimation = useCallback(() => {
     dismissingRef.current = false;
@@ -83,6 +89,7 @@ export function App() {
       .catch(() => {});
 
     let unlisten: (() => void) | undefined;
+    let unlistenHotkey: (() => void) | undefined;
     let active = true;
 
     void onWindowShown(() => {
@@ -102,9 +109,22 @@ export function App() {
       }
     });
 
+    void onHotkeyChanged((status) => {
+      if (active) {
+        setHotkeyStatus(status);
+      }
+    }).then((fn) => {
+      if (active) {
+        unlistenHotkey = fn;
+      } else {
+        fn();
+      }
+    });
+
     return () => {
       active = false;
       if (unlisten) unlisten();
+      if (unlistenHotkey) unlistenHotkey();
     };
   }, [playShowAnimation]);
 
@@ -123,6 +143,11 @@ export function App() {
           setActiveTab("todos");
           return;
         }
+        if (e.key === "3") {
+          e.preventDefault();
+          setActiveTab("settings");
+          return;
+        }
       }
 
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -138,12 +163,16 @@ export function App() {
   function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
-      const next: ActiveTab = activeTab === "clips" ? "todos" : "clips";
+      const idx = TAB_ORDER.indexOf(activeTab);
+      const delta = e.key === "ArrowRight" ? 1 : -1;
+      const next = TAB_ORDER[(idx + delta + TAB_ORDER.length) % TAB_ORDER.length];
       setActiveTab(next);
       if (next === "clips") {
         clipsTabRef.current?.focus();
-      } else {
+      } else if (next === "todos") {
         todosTabRef.current?.focus();
+      } else {
+        settingsTabRef.current?.focus();
       }
     }
   }
@@ -242,6 +271,38 @@ export function App() {
                   <CheckSquare className="relative z-10 h-3.5 w-3.5" />
                   <span className="relative z-10">Todos</span>
                 </button>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      ref={settingsTabRef}
+                      id={settingsTabId}
+                      type="button"
+                      role="tab"
+                      aria-label="Settings"
+                      aria-selected={activeTab === "settings"}
+                      aria-controls={settingsPanelId}
+                      tabIndex={activeTab === "settings" ? 0 : -1}
+                      onClick={() => setActiveTab("settings")}
+                      className={cn(
+                        "relative inline-flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]",
+                        activeTab === "settings"
+                          ? "text-[#c4b5fd]"
+                          : "text-[#8e93a4] hover:text-[#f3f4f6]",
+                      )}
+                    >
+                      {activeTab === "settings" && (
+                        <motion.span
+                          layoutId="active-tab-pill"
+                          transition={{ duration: 0.18, ease: "easeOut" }}
+                          className="absolute inset-0 rounded-md bg-[#8b5cf6]/25 ring-1 ring-[#8b5cf6]/40"
+                        />
+                      )}
+                      <Settings className="relative z-10 h-3.5 w-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>Settings (Ctrl+3)</TooltipContent>
+                </Tooltip>
               </div>
 
               <Tooltip>
@@ -287,57 +348,81 @@ export function App() {
             <TodoPanel isActive={activeTab === "todos"} resetSignal={showSeq} />
           </div>
 
+          <div
+            id={settingsPanelId}
+            role="tabpanel"
+            aria-labelledby={settingsTabId}
+            hidden={activeTab !== "settings"}
+            className={cn(
+              "min-h-0 flex-1 flex-col",
+              activeTab === "settings" ? "flex" : "hidden",
+            )}
+          >
+            <SettingsPanel />
+          </div>
+
           <footer className="flex items-center justify-between border-t border-white/[0.06] bg-[#0a0b0f]/75 px-4 py-1.5 text-[11px] text-[#8e93a4]">
             <div className="flex items-center gap-2.5">
-              <span>
-                <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                  ↑↓
-                </kbd>{" "}
-                move
-              </span>
-              {activeTab === "clips" ? (
-                <>
-                  <span>
-                    <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                      Enter
-                    </kbd>{" "}
-                    copy
-                  </span>
-                  <span>
-                    <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                      P
-                    </kbd>{" "}
-                    pin
-                  </span>
-                </>
+              {activeTab === "settings" ? (
+                <span>
+                  <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                    Ctrl+1/2/3
+                  </kbd>{" "}
+                  switch tabs
+                </span>
               ) : (
                 <>
                   <span>
                     <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                      Enter
+                      ↑↓
                     </kbd>{" "}
-                    done
+                    move
                   </span>
+                  {activeTab === "clips" ? (
+                    <>
+                      <span>
+                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                          Enter
+                        </kbd>{" "}
+                        copy
+                      </span>
+                      <span>
+                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                          P
+                        </kbd>{" "}
+                        pin
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                          Enter
+                        </kbd>{" "}
+                        done
+                      </span>
+                      <span>
+                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                          E
+                        </kbd>{" "}
+                        edit
+                      </span>
+                      <span>
+                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                          N
+                        </kbd>{" "}
+                        new
+                      </span>
+                    </>
+                  )}
                   <span>
                     <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                      E
+                      Del
                     </kbd>{" "}
-                    edit
-                  </span>
-                  <span>
-                    <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                      N
-                    </kbd>{" "}
-                    new
+                    remove
                   </span>
                 </>
               )}
-              <span>
-                <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                  Del
-                </kbd>{" "}
-                remove
-              </span>
             </div>
 
             <div className="flex items-center gap-2">

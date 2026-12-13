@@ -5,6 +5,17 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEFAULT_HISTORY_LIMIT: i64 = 20;
+const DEFAULT_HOTKEY: &str = "CommandOrControl+Shift+V";
+pub const DEFAULT_EXCLUDED_APPS: &[&str] = &["keepassxc", "bitwarden", "1password"];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSettings {
+    pub history_limit: i64,
+    pub excluded_apps: Vec<String>,
+    pub hotkey: String,
+    pub launch_on_boot: bool,
+    pub theme: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Clip {
@@ -243,6 +254,10 @@ impl Database {
     /// Returns a setting value by key, if present.
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, String> {
         let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        Self::read_setting(&conn, key)
+    }
+
+    fn read_setting(conn: &Connection, key: &str) -> Result<Option<String>, String> {
         conn.query_row(
             "SELECT value FROM settings WHERE key = ?1",
             params![key],
@@ -252,6 +267,108 @@ impl Database {
         .map_err(|e| format!("Failed to query setting '{key}': {e}"))
     }
 
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        Self::write_setting(&conn, key, value)
+    }
+
+    fn write_setting(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(|e| format!("Failed to save setting '{key}': {e}"))?;
+        Ok(())
+    }
+
+    pub fn get_excluded_apps(&self) -> Result<Vec<String>, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        Self::read_excluded_apps(&conn)
+    }
+
+    fn read_excluded_apps(conn: &Connection) -> Result<Vec<String>, String> {
+        let raw = Self::read_setting(conn, "excluded_apps")?;
+        if let Some(json) = raw {
+            if let Ok(parsed) = serde_json::from_str::<Vec<String>>(&json) {
+                return Ok(Self::normalize_excluded_apps(parsed));
+            }
+        }
+        Ok(DEFAULT_EXCLUDED_APPS.iter().map(|s| (*s).to_string()).collect())
+    }
+
+    fn normalize_excluded_apps(apps: Vec<String>) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for item in apps {
+            let trimmed = item.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if !out.iter().any(|existing| existing.eq_ignore_ascii_case(trimmed)) {
+                out.push(trimmed.to_string());
+            }
+        }
+        out
+    }
+
+    pub fn set_excluded_apps(&self, apps: Vec<String>) -> Result<Vec<String>, String> {
+        let normalized = Self::normalize_excluded_apps(apps);
+        let serialized = serde_json::to_string(&normalized)
+            .map_err(|e| format!("Failed to serialize excluded_apps: {e}"))?;
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        Self::write_setting(&conn, "excluded_apps", &serialized)?;
+        Ok(normalized)
+    }
+
+    pub fn set_history_limit(&self, limit: i64) -> Result<i64, String> {
+        let clamped = limit.clamp(1, 500);
+        let mut conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        Self::write_setting(&tx, "history_limit", &clamped.to_string())?;
+        Self::trim_unpinned_clips(&tx, clamped)?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit history_limit update: {e}"))?;
+        Ok(clamped)
+    }
+
+    pub fn get_settings(&self, launch_on_boot: bool) -> Result<AppSettings, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let history_limit = Self::read_history_limit(&conn)?;
+        let excluded_apps = Self::read_excluded_apps(&conn)?;
+        let hotkey = Self::read_setting(&conn, "hotkey")?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_HOTKEY.to_string());
+        let theme = Self::read_setting(&conn, "theme")?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "dark".to_string());
+
+        Ok(AppSettings {
+            history_limit,
+            excluded_apps,
+            hotkey,
+            launch_on_boot,
+            theme,
+        })
+    }
+
+    fn trim_unpinned_clips(conn: &Connection, limit: i64) -> Result<(), String> {
+        conn.execute(
+            "DELETE FROM clips
+             WHERE pinned = 0
+               AND id NOT IN (
+                 SELECT id FROM clips
+                 WHERE pinned = 0
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT ?1
+               )",
+            params![limit],
+        )
+        .map_err(|e| format!("Failed to trim clip history: {e}"))?;
+        Ok(())
+    }
+
     /// Returns the configured clipboard history limit (default 20, minimum 1).
     pub fn get_history_limit(&self) -> Result<i64, String> {
         let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
@@ -259,19 +376,11 @@ impl Database {
     }
 
     fn read_history_limit(conn: &Connection) -> Result<i64, String> {
-        let val: Option<String> = conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = 'history_limit'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| format!("Failed to query history_limit: {e}"))?;
-
+        let val = Self::read_setting(conn, "history_limit")?;
         let parsed = val
             .and_then(|s| s.trim().parse::<i64>().ok())
             .unwrap_or(DEFAULT_HISTORY_LIMIT);
-        Ok(parsed.max(1))
+        Ok(parsed.clamp(1, 500))
     }
 
     pub fn list_clips(&self) -> Result<Vec<Clip>, String> {
@@ -358,18 +467,7 @@ impl Database {
         };
 
         let limit = Self::read_history_limit(&tx)?;
-        tx.execute(
-            "DELETE FROM clips
-             WHERE pinned = 0
-               AND id NOT IN (
-                 SELECT id FROM clips
-                 WHERE pinned = 0
-                 ORDER BY created_at DESC, id DESC
-                 LIMIT ?1
-               )",
-            params![limit],
-        )
-        .map_err(|e| format!("Failed to trim clip history: {e}"))?;
+        Self::trim_unpinned_clips(&tx, limit)?;
 
         let clip = Self::fetch_clip_by_id(&tx, target_id)?
             .ok_or_else(|| "Inserted clip disappeared unexpectedly".to_string())?;
@@ -697,5 +795,42 @@ mod tests {
 
         db.delete_todo(todo.id).unwrap();
         assert!(db.list_todos().unwrap().is_empty());
+    }
+
+    #[test]
+    fn updates_history_limit_and_trims_existing_unpinned_clips() {
+        let db = Database::new_in_memory().unwrap();
+        let pinned = db.insert_clip("keep", "text", Some("keep"), None).unwrap();
+        db.toggle_pin_clip(pinned.id).unwrap();
+
+        for i in 1..=5 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let text = format!("clip-{i}");
+            db.insert_clip(&text, "text", Some(&text), None).unwrap();
+        }
+
+        let clamped = db.set_history_limit(2).unwrap();
+        assert_eq!(clamped, 2);
+
+        let clips = db.list_clips().unwrap();
+        assert_eq!(clips.len(), 3); // 1 pinned + 2 newest unpinned
+        assert_eq!(clips[0].content, "keep");
+        assert_eq!(clips[1].content, "clip-5");
+        assert_eq!(clips[2].content, "clip-4");
+    }
+
+    #[test]
+    fn normalizes_and_persists_excluded_apps() {
+        let db = Database::new_in_memory().unwrap();
+        let saved = db
+            .set_excluded_apps(vec![
+                "  KeePassXC ".into(),
+                "".into(),
+                "keepassxc".into(),
+                "Bitwarden".into(),
+            ])
+            .unwrap();
+        assert_eq!(saved, vec!["KeePassXC", "Bitwarden"]);
+        assert_eq!(db.get_excluded_apps().unwrap(), vec!["KeePassXC", "Bitwarden"]);
     }
 }

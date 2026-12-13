@@ -114,3 +114,63 @@ export async function onWindowShown(
     handler();
   });
 }
+
+export interface AppSettings {
+  history_limit: number;
+  excluded_apps: string[];
+  hotkey: string;
+  launch_on_boot: boolean;
+  theme: string;
+}
+
+export async function getSettings(): Promise<AppSettings> {
+  return invoke<AppSettings>("get_settings");
+}
+
+export async function setHistoryLimit(limit: number): Promise<number> {
+  return invoke<number>("set_history_limit", { limit });
+}
+
+export async function setExcludedApps(apps: string[]): Promise<string[]> {
+  return invoke<string[]>("set_excluded_apps", { apps });
+}
+
+export async function setHotkey(hotkey: string): Promise<HotkeyStatus> {
+  return invoke<HotkeyStatus>("set_hotkey", { hotkey });
+}
+
+export async function setLaunchOnBoot(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("set_launch_on_boot", { enabled });
+}
+
+export async function getCapturePaused(): Promise<boolean> {
+  return invoke<boolean>("get_capture_paused");
+}
+
+export async function setCapturePaused(paused: boolean): Promise<boolean> {
+  return invoke<boolean>("set_capture_paused", { paused });
+}
+
+export async function onClipsChanged(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  return listen<unknown>("clips:changed", () => {
+    handler();
+  });
+}
+
+export async function onCapturePaused(
+  handler: (paused: boolean) => void,
+): Promise<UnlistenFn> {
+  return listen<boolean>("capture:paused", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onHotkeyChanged(
+  handler: (status: HotkeyStatus) => void,
+): Promise<UnlistenFn> {
+  return listen<HotkeyStatus>("hotkey:changed", (event) => {
+    handler(event.payload);
+  });
+}

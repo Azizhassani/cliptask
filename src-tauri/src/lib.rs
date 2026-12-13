@@ -19,7 +19,8 @@ pub fn run() {
     let window_ctrl = Arc::new(WindowController::new());
     let hotkey_mgr = Arc::new(HotkeyManager::new());
 
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::Builder::new().build());
 
     if !hotkey::is_wayland_session() {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
@@ -80,6 +81,13 @@ pub fn run() {
             commands::delete_todo,
             commands::hide_window,
             commands::get_hotkey_status,
+            commands::get_settings,
+            commands::set_history_limit,
+            commands::set_excluded_apps,
+            commands::set_hotkey,
+            commands::set_launch_on_boot,
+            commands::get_capture_paused,
+            commands::set_capture_paused,
         ])
         .build(tauri::generate_context!())
         .expect("Error while building ClipTask");

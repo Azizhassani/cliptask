@@ -7,7 +7,7 @@ use image::{ImageFormat, RgbaImage};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::io::Cursor;
-use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,9 +34,18 @@ pub enum ClipboardCommand {
 #[derive(Clone)]
 pub struct ClipboardHandle {
     tx: mpsc::Sender<ClipboardCommand>,
+    paused: Arc<AtomicBool>,
 }
 
 impl ClipboardHandle {
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
     pub fn set_text(&self, text: String) -> Result<(), String> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.tx
@@ -178,30 +187,107 @@ fn decode_png_data_url(data_url: &str) -> Result<(usize, usize, Vec<u8>), String
     Ok((width, height, rgba.into_raw()))
 }
 
-fn active_window_class() -> Option<String> {
-    let output = Command::new("xdotool")
-        .args(["getactivewindow", "getwindowclassname"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let class_name = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if class_name.is_empty() {
-        None
-    } else {
-        Some(class_name)
-    }
+pub fn parse_wm_class(raw: &[u8]) -> Option<String> {
+    let mut parts = raw
+        .split(|&b| b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf8_lossy(s).trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let instance = parts.next();
+    let class_name = parts.next();
+    class_name.or(instance)
 }
 
-pub fn is_excluded_app(source_app: Option<&str>) -> bool {
+#[cfg(target_os = "linux")]
+fn active_window_class() -> Option<String> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+
+    let (conn, screen_num) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots.get(screen_num)?.root;
+
+    let net_active = conn
+        .intern_atom(false, b"_NET_ACTIVE_WINDOW")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    let wm_class_atom = conn
+        .intern_atom(false, b"WM_CLASS")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+
+    let active_reply = conn
+        .get_property(false, root, net_active, AtomEnum::WINDOW, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?;
+    let active_win = active_reply.value32()?.next()?;
+    if active_win == 0 {
+        return None;
+    }
+
+    let class_reply = conn
+        .get_property(false, active_win, wm_class_atom, AtomEnum::STRING, 0, 1024)
+        .ok()?
+        .reply()
+        .ok()?;
+    parse_wm_class(&class_reply.value)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn active_window_class() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn has_wayland_secret_hint() -> bool {
+    if !crate::hotkey::is_wayland_session() {
+        return false;
+    }
+    use std::io::Read;
+    use wl_clipboard_rs::paste::{get_contents, get_mime_types, ClipboardType, MimeType, Seat};
+
+    let Ok(mimes) = get_mime_types(ClipboardType::Regular, Seat::Unspecified) else {
+        return false;
+    };
+    if !mimes.iter().any(|m| m == "x-kde-passwordManagerHint") {
+        return false;
+    }
+    let Ok((mut pipe, _mime)) = get_contents(
+        ClipboardType::Regular,
+        Seat::Unspecified,
+        MimeType::Specific("x-kde-passwordManagerHint"),
+    ) else {
+        return false;
+    };
+
+    let mut buf = Vec::with_capacity(16);
+    if pipe.read_to_end(&mut buf).is_err() {
+        return false;
+    }
+    String::from_utf8_lossy(&buf)
+        .trim()
+        .eq_ignore_ascii_case("secret")
+}
+
+#[cfg(not(target_os = "linux"))]
+fn has_wayland_secret_hint() -> bool {
+    false
+}
+
+pub fn is_excluded_app(source_app: Option<&str>, excluded_apps: &[String]) -> bool {
     let Some(app) = source_app else {
         return false;
     };
     let lower = app.to_ascii_lowercase();
-    ["keepassxc", "bitwarden", "1password"]
-        .iter()
-        .any(|blocked| lower.contains(blocked))
+    excluded_apps.iter().any(|blocked| {
+        let b = blocked.trim().to_ascii_lowercase();
+        !b.is_empty() && lower.contains(&b)
+    })
 }
 
 fn seed_initial_hash(clipboard: &mut Clipboard) -> Option<String> {
@@ -220,6 +306,8 @@ fn seed_initial_hash(clipboard: &mut Clipboard) -> Option<String> {
 
 pub fn start_watcher(app: AppHandle, db: Arc<Database>) -> ClipboardHandle {
     let (tx, rx) = mpsc::channel::<ClipboardCommand>();
+    let paused = Arc::new(AtomicBool::new(false));
+    let paused_for_thread = Arc::clone(&paused);
 
     std::thread::Builder::new()
         .name("cliptask-clipboard-watcher".into())
@@ -271,7 +359,13 @@ pub fn start_watcher(app: AppHandle, db: Arc<Database>) -> ClipboardHandle {
                         let _ = reply.send(res);
                     }
                     Err(RecvTimeoutError::Timeout) => {
-                        poll_once(&app, &db, &mut clipboard, &mut last_hash);
+                        poll_once(
+                            &app,
+                            &db,
+                            &mut clipboard,
+                            &mut last_hash,
+                            paused_for_thread.load(Ordering::Relaxed),
+                        );
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
@@ -279,7 +373,19 @@ pub fn start_watcher(app: AppHandle, db: Arc<Database>) -> ClipboardHandle {
         })
         .expect("Failed to spawn clipboard watcher thread");
 
-    ClipboardHandle { tx }
+    ClipboardHandle { tx, paused }
+}
+
+fn check_privacy_gate(db: &Database, paused: bool) -> (bool, Option<String>) {
+    if paused || has_wayland_secret_hint() {
+        return (true, None);
+    }
+    let source_app = active_window_class();
+    let excluded = db.get_excluded_apps().unwrap_or_default();
+    if is_excluded_app(source_app.as_deref(), &excluded) {
+        return (true, source_app);
+    }
+    (false, source_app)
 }
 
 fn poll_once(
@@ -287,6 +393,7 @@ fn poll_once(
     db: &Arc<Database>,
     clipboard: &mut Clipboard,
     last_hash: &mut Option<String>,
+    paused: bool,
 ) {
     if let Ok(text) = clipboard.get_text() {
         if !text.trim().is_empty() {
@@ -296,8 +403,8 @@ fn poll_once(
             }
             *last_hash = Some(hash);
 
-            let source_app = active_window_class();
-            if is_excluded_app(source_app.as_deref()) {
+            let (skip, source_app) = check_privacy_gate(db, paused);
+            if skip {
                 return;
             }
 
@@ -321,8 +428,8 @@ fn poll_once(
             }
             *last_hash = Some(hash);
 
-            let source_app = active_window_class();
-            if is_excluded_app(source_app.as_deref()) {
+            let (skip, source_app) = check_privacy_gate(db, paused);
+            if skip {
                 return;
             }
 
@@ -361,11 +468,31 @@ mod tests {
 
     #[test]
     fn detects_excluded_password_managers() {
-        assert!(is_excluded_app(Some("KeePassXC")));
-        assert!(is_excluded_app(Some("bitwarden-desktop")));
-        assert!(is_excluded_app(Some("1Password")));
-        assert!(!is_excluded_app(Some("org.gnome.Terminal")));
-        assert!(!is_excluded_app(None));
+        let excluded = vec![
+            "keepassxc".to_string(),
+            "bitwarden".to_string(),
+            "1password".to_string(),
+            "firefox".to_string(),
+        ];
+        assert!(is_excluded_app(Some("KeePassXC"), &excluded));
+        assert!(is_excluded_app(Some("bitwarden-desktop"), &excluded));
+        assert!(is_excluded_app(Some("1Password"), &excluded));
+        assert!(is_excluded_app(Some("Firefox"), &excluded));
+        assert!(!is_excluded_app(Some("org.gnome.Terminal"), &excluded));
+        assert!(!is_excluded_app(None, &excluded));
+    }
+
+    #[test]
+    fn parses_x11_wm_class_bytes() {
+        assert_eq!(
+            parse_wm_class(b"navigator\0Firefox\0"),
+            Some("Firefox".to_string())
+        );
+        assert_eq!(
+            parse_wm_class(b"keepassxc\0"),
+            Some("keepassxc".to_string())
+        );
+        assert_eq!(parse_wm_class(b"\0\0"), None);
     }
 
     #[test]

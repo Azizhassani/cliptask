@@ -1,7 +1,7 @@
 use crate::window::WindowController;
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg(target_os = "linux")]
@@ -108,6 +108,28 @@ impl HotkeyManager {
         }
 
         self.register_x11(app, accelerator, window_ctrl);
+    }
+
+    pub fn rebind(
+        &self,
+        app: &AppHandle,
+        accelerator: &str,
+        window_ctrl: Arc<WindowController>,
+    ) -> Result<HotkeyStatus, String> {
+        let trimmed = accelerator.trim();
+        if trimmed.is_empty() {
+            return Err("Hotkey cannot be empty".to_string());
+        }
+
+        self.register(app, trimmed, window_ctrl);
+        let status = self.status();
+
+        if status.backend == "x11" && !status.active {
+            return Err(format!(
+                "Could not register shortcut '{trimmed}' on X11 (check format or conflict)"
+            ));
+        }
+        Ok(status)
     }
 
     pub fn unregister(&self, app: &AppHandle) {
@@ -246,11 +268,17 @@ impl HotkeyManager {
                 }
             }
 
-            if let Ok(mut guard) = state.lock() {
+            let maybe_status = if let Ok(mut guard) = state.lock() {
                 guard.status.active = true;
                 if let Some(trigger) = bound_trigger {
                     guard.status.shortcut = trigger;
                 }
+                Some(guard.status.clone())
+            } else {
+                None
+            };
+            if let Some(status) = maybe_status {
+                let _ = app_handle.emit("hotkey:changed", &status);
             }
 
             let activated = match proxy.receive_activated().await {
@@ -262,6 +290,11 @@ impl HotkeyManager {
                 }
             };
             let mut activated = Box::pin(activated);
+
+            let mut shortcuts_changed = match proxy.receive_shortcuts_changed().await {
+                Ok(stream) => Some(Box::pin(stream)),
+                Err(_) => None,
+            };
 
             loop {
                 tokio::select! {
@@ -275,6 +308,38 @@ impl HotkeyManager {
                             }
                             Some(_) => {}
                             None => break,
+                        }
+                    }
+                    maybe_changed = async {
+                        match shortcuts_changed.as_mut() {
+                            Some(stream) => stream.next().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        match maybe_changed {
+                            Some(changed) => {
+                                if let Some(updated) = changed
+                                    .shortcuts()
+                                    .iter()
+                                    .find(|s| s.id() == SHORTCUT_ID)
+                                {
+                                    let desc = updated.trigger_description().trim();
+                                    if !desc.is_empty() {
+                                        let next_status = if let Ok(mut guard) = state.lock() {
+                                            guard.status.shortcut = desc.to_string();
+                                            Some(guard.status.clone())
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(status) = next_status {
+                                            let _ = app_handle.emit("hotkey:changed", &status);
+                                        }
+                                    }
+                                }
+                            }
+                            None => {
+                                shortcuts_changed = None;
+                            }
                         }
                     }
                 }

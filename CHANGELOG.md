@@ -13,3 +13,8 @@ All notable deviations from `PLAN.md` and phase-by-phase notes are documented he
 
 - **Dual global-shortcut backend (Wayland + X11):** Uses `ashpd` (`org.freedesktop.portal.GlobalShortcuts`) on Wayland sessions (with GNOME's one-time authorization dialog) and falls back to `tauri-plugin-global-shortcut` on X11, instead of X11-only `tauri-plugin-global-shortcut` in `PLAN.md`.
 - **Centered frameless window on Wayland:** Uses compositor-managed centered placement on Wayland (with `window.center()` on X11) rather than cursor-relative or fixed-corner coordinates blocked by Wayland, plus hide-to-tray on close, `Esc` to dismiss, header `data-tauri-drag-region`, and a 300 ms post-show grace window before auto-hide on blur.
+
+## Phase 5 — Settings & Privacy
+
+- **Exclusion detection on Wayland (`x11rb` + MIME hint + pause toggle):** Replaced `xdotool` (not installed) with pure-Rust `x11rb` (`_NET_ACTIVE_WINDOW` → `WM_CLASS`) for X11/XWayland windows, added a Wayland `x-kde-passwordManagerHint` (`secret`) MIME-type check via `wl-clipboard-rs` for native Wayland password managers, and added a **Pause capture** toggle for manual privacy with native Wayland apps whose window class GNOME does not expose.
+- **Hotkey rebind on GNOME Wayland (portal v1):** Because GNOME 49 exposes `org.freedesktop.portal.GlobalShortcuts` version 1 (without `ConfigureShortcuts`), rebinding in Settings persists the preferred trigger to SQLite, restarts the portal session (subscribing to `ShortcutsChanged`), and displays an inline note that already-bound shortcuts on GNOME Wayland may need to be changed in **GNOME Settings → Keyboard** (while X11 rebinds live via `tauri-plugin-global-shortcut`).

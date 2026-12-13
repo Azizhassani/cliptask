@@ -161,3 +161,55 @@ input[type="date"] {
     opacity: 0.85;
   }
 }
+
+.toggle-switch {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  inline-size: 2.35rem;
+  block-size: 1.35rem;
+  flex-shrink: 0;
+  margin: 0;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: var(--bg-inset);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+
+  &::after {
+    content: "";
+    inline-size: 0.95rem;
+    block-size: 0.95rem;
+    margin-inline-start: 0.15rem;
+    border-radius: 9999px;
+    background-color: #cbd5e1;
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        transform 150ms ease,
+        background-color 150ms ease;
+    }
+  }
+
+  &:checked {
+    border-color: var(--accent);
+    background-color: var(--accent);
+  }
+
+  &:checked::after {
+    transform: translateX(0.95rem);
+    background-color: white;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-bright);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}

@@ -7,13 +7,17 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   copyClip,
   deleteClip,
+  getCapturePaused,
   getHistoryLimit,
   listClips,
+  onCapturePaused,
+  onClipsChanged,
   onNewClip,
+  setCapturePaused,
   togglePinClip,
   type Clip,
 } from "@/lib/api";
-import { isEditableTarget } from "@/lib/utils";
+import { cn, isEditableTarget } from "@/lib/utils";
 
 interface ClipPanelProps {
   isActive: boolean;
@@ -27,6 +31,7 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [copiedClipId, setCopiedClipId] = useState<number | null>(null);
+  const [capturePaused, setCapturePausedState] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   const refreshClips = useCallback(async () => {
@@ -47,8 +52,13 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
 
   useEffect(() => {
     void refreshClips();
+    void getCapturePaused()
+      .then(setCapturePausedState)
+      .catch(() => {});
 
-    let unlisten: (() => void) | undefined;
+    let unlistenNew: (() => void) | undefined;
+    let unlistenChanged: (() => void) | undefined;
+    let unlistenPaused: (() => void) | undefined;
     let active = true;
 
     void onNewClip(() => {
@@ -56,16 +66,33 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
         void refreshClips();
       }
     }).then((fn) => {
+      if (active) unlistenNew = fn;
+      else fn();
+    });
+
+    void onClipsChanged(() => {
       if (active) {
-        unlisten = fn;
-      } else {
-        fn();
+        void refreshClips();
       }
+    }).then((fn) => {
+      if (active) unlistenChanged = fn;
+      else fn();
+    });
+
+    void onCapturePaused((paused) => {
+      if (active) {
+        setCapturePausedState(paused);
+      }
+    }).then((fn) => {
+      if (active) unlistenPaused = fn;
+      else fn();
     });
 
     return () => {
       active = false;
-      if (unlisten) unlisten();
+      if (unlistenNew) unlistenNew();
+      if (unlistenChanged) unlistenChanged();
+      if (unlistenPaused) unlistenPaused();
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -167,16 +194,45 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
     handleDelete,
   ]);
 
+  async function handleTogglePause() {
+    try {
+      const next = await setCapturePaused(!capturePaused);
+      setCapturePausedState(next);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   const pinnedCount = clips.filter((c) => c.pinned).length;
   const unpinnedCount = clips.length - pinnedCount;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-2.5">
-        <div className="flex items-center gap-2 text-xs text-[#8e93a4]">
-          <span className="inline-block h-2 w-2 rounded-full bg-emerald-400/90 shadow-[0_0_8px_rgba(52,211,153,0.65)]" />
-          <span>Watching clipboard</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => void handleTogglePause()}
+          aria-pressed={capturePaused}
+          title={
+            capturePaused
+              ? "Resume clipboard capture"
+              : "Pause clipboard capture"
+          }
+          className="inline-flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-xs text-[#8e93a4] transition-colors hover:bg-white/[0.05] hover:text-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]"
+        >
+          <span
+            className={cn(
+              "inline-block h-2 w-2 rounded-full",
+              capturePaused
+                ? "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]"
+                : "bg-emerald-400/90 shadow-[0_0_8px_rgba(52,211,153,0.65)]",
+            )}
+          />
+          <span>
+            {capturePaused ? "Capture paused" : "Watching clipboard"}
+          </span>
+        </button>
         <div className="flex items-center gap-1.5">
           {pinnedCount > 0 && (
             <Badge variant="default">{pinnedCount} pinned</Badge>
