@@ -248,3 +248,31 @@ pub fn send_test_notification(app: AppHandle) -> Result<(), String> {
         .show()
         .map_err(|e| format!("Failed to send notification: {e}"))
 }
+
+#[tauri::command]
+pub fn begin_window_interaction(window_ctrl: State<'_, Arc<WindowController>>) {
+    window_ctrl.begin_interaction();
+}
+
+#[tauri::command]
+pub fn start_window_drag(
+    window: tauri::WebviewWindow,
+    window_ctrl: State<'_, Arc<WindowController>>,
+) -> Result<(), String> {
+    window_ctrl.begin_interaction();
+    if let Err(e) = window.start_dragging() {
+        window_ctrl.end_interaction();
+        return Err(format!("Failed to start window drag: {e}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn end_window_interaction(window_ctrl: State<'_, Arc<WindowController>>) {
+    window_ctrl.end_interaction();
+}
+
+#[tauri::command]
+pub fn set_blur_suppressed(suppressed: bool, window_ctrl: State<'_, Arc<WindowController>>) {
+    window_ctrl.set_blur_suppressed(suppressed);
+}

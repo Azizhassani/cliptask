@@ -7,6 +7,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const DEFAULT_HISTORY_LIMIT: i64 = 20;
 const DEFAULT_HOTKEY: &str = "CommandOrControl+Shift+V";
 pub const DEFAULT_EXCLUDED_APPS: &[&str] = &["keepassxc", "bitwarden", "1password"];
+pub const MIN_WINDOW_WIDTH: u32 = 360;
+pub const MAX_WINDOW_WIDTH: u32 = 900;
+pub const MIN_WINDOW_HEIGHT: u32 = 480;
+pub const MAX_WINDOW_HEIGHT: u32 = 1000;
+
+pub fn clamp_window_size(width: u32, height: u32) -> (u32, u32) {
+    (
+        width.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH),
+        height.clamp(MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT),
+    )
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -853,6 +864,26 @@ impl Database {
             _ => Err(format!("Invalid theme '{theme}' (expected dark, light, or system)")),
         }
     }
+
+    pub fn get_window_size(&self) -> Result<Option<(u32, u32)>, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let w = Self::read_setting(&conn, "window_width")?
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        let h = Self::read_setting(&conn, "window_height")?
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        Ok(match (w, h) {
+            (Some(width), Some(height)) => Some(clamp_window_size(width, height)),
+            _ => None,
+        })
+    }
+
+    pub fn set_window_size(&self, width: u32, height: u32) -> Result<(u32, u32), String> {
+        let (clamped_w, clamped_h) = clamp_window_size(width, height);
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        Self::write_setting(&conn, "window_width", &clamped_w.to_string())?;
+        Self::write_setting(&conn, "window_height", &clamped_h.to_string())?;
+        Ok((clamped_w, clamped_h))
+    }
 }
 
 #[cfg(test)]
@@ -1207,5 +1238,25 @@ mod tests {
         assert_eq!(db.set_theme("Light").unwrap(), "light");
         assert_eq!(db.set_theme("system").unwrap(), "system");
         assert!(db.set_theme("sepia").is_err());
+    }
+
+    #[test]
+    fn saves_clamps_and_restores_window_size() {
+        let db = Database::new_in_memory().unwrap();
+        assert_eq!(db.get_window_size().unwrap(), None);
+
+        let saved = db.set_window_size(520, 700).unwrap();
+        assert_eq!(saved, (520, 700));
+        assert_eq!(db.get_window_size().unwrap(), Some((520, 700)));
+
+        let clamped_low = db.set_window_size(120, 200).unwrap();
+        assert_eq!(clamped_low, (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT));
+
+        let clamped_high = db.set_window_size(2400, 2000).unwrap();
+        assert_eq!(clamped_high, (MAX_WINDOW_WIDTH, MAX_WINDOW_HEIGHT));
+        assert_eq!(
+            db.get_window_size().unwrap(),
+            Some((MAX_WINDOW_WIDTH, MAX_WINDOW_HEIGHT))
+        );
     }
 }

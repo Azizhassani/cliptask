@@ -234,3 +234,19 @@ export async function onThemeChanged(
     handler(event.payload);
   });
 }
+
+export async function beginWindowInteraction(): Promise<void> {
+  return invoke<void>("begin_window_interaction");
+}
+
+export async function startWindowDrag(): Promise<void> {
+  return invoke<void>("start_window_drag");
+}
+
+export async function endWindowInteraction(): Promise<void> {
+  return invoke<void>("end_window_interaction");
+}
+
+export async function setBlurSuppressed(suppressed: boolean): Promise<void> {
+  return invoke<void>("set_blur_suppressed", { suppressed });
+}

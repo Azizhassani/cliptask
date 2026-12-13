@@ -2,13 +2,15 @@ mod clipboard;
 mod commands;
 mod db;
 mod hotkey;
+mod instance;
 mod notifications;
 mod tray;
 mod window;
 
 use db::Database;
 use hotkey::HotkeyManager;
-use std::sync::Arc;
+use instance::{acquire_or_notify, InstanceLock, SingleInstanceGuard};
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, RunEvent, WindowEvent};
 use window::WindowController;
 
@@ -16,6 +18,12 @@ const DEFAULT_HOTKEY: &str = "CommandOrControl+Shift+V";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let started_hidden = std::env::args().any(|arg| arg == "--autostart");
+    let mut primary_guard = match acquire_or_notify(!started_hidden) {
+        InstanceLock::Primary(guard) => Some(guard),
+        InstanceLock::Secondary => return,
+    };
+
     let database = Arc::new(Database::init().expect("Failed to initialize ClipTask database"));
     let window_ctrl = Arc::new(WindowController::new());
     let hotkey_mgr = Arc::new(HotkeyManager::new());
@@ -36,6 +44,7 @@ pub fn run() {
         .setup(move |app| {
             let db_for_watcher = Arc::clone(&database);
             let db_for_notifier = Arc::clone(&database);
+            let db_for_restore = Arc::clone(&database);
             let configured_hotkey = database
                 .get_setting("hotkey")
                 .ok()
@@ -47,12 +56,17 @@ pub fn run() {
             app.manage(Arc::clone(&window_ctrl));
             app.manage(Arc::clone(&hotkey_mgr));
 
+            if let Some(ref mut guard) = primary_guard {
+                guard.spawn_listener(app.handle().clone(), Arc::clone(&window_ctrl));
+            }
+            app.manage(Mutex::new(primary_guard));
+
             let clipboard_handle = clipboard::start_watcher(app.handle().clone(), db_for_watcher);
             app.manage(clipboard_handle);
 
             tray::setup_tray(app)?;
+            window_ctrl.restore_size(app.handle(), &db_for_restore);
 
-            let started_hidden = std::env::args().any(|arg| arg == "--autostart");
             if !started_hidden {
                 window_ctrl.show(app.handle());
             }
@@ -75,6 +89,12 @@ pub fn run() {
                     window
                         .state::<Arc<WindowController>>()
                         .handle_focus_change(window.app_handle(), *focused);
+                }
+                WindowEvent::Resized(size) => {
+                    let db = Arc::clone(&window.state::<Arc<Database>>());
+                    window
+                        .state::<Arc<WindowController>>()
+                        .handle_resized(window, *size, db);
                 }
                 _ => {}
             }
@@ -106,13 +126,29 @@ pub fn run() {
             commands::convert_clip_to_todo,
             commands::set_theme,
             commands::send_test_notification,
+            commands::begin_window_interaction,
+            commands::start_window_drag,
+            commands::end_window_interaction,
+            commands::set_blur_suppressed,
         ])
         .build(tauri::generate_context!())
         .expect("Error while building ClipTask");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            let db = app_handle.state::<Arc<Database>>();
+            app_handle
+                .state::<Arc<WindowController>>()
+                .flush_pending_size(&db);
             app_handle.state::<Arc<HotkeyManager>>().unregister(app_handle);
+            if let Ok(mut guard) = app_handle
+                .state::<Mutex<Option<SingleInstanceGuard>>>()
+                .lock()
+            {
+                if let Some(instance_guard) = guard.take() {
+                    instance_guard.cleanup();
+                }
+            }
         }
     });
 }

@@ -1,16 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ComponentType } from "react";
 import { motion } from "framer-motion";
 import {
-  Check,
-  Code2,
-  FileText,
-  Image as ImageIcon,
-  Link2,
-  ListPlus,
-  Pin,
-  Trash2,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+  CheckTickIcon,
+  ClipToTodoIcon,
+  CodeBracketIcon,
+  ImagePlateIcon,
+  LinkFolioIcon,
+  PinIcon,
+  TextSlipIcon,
+  TrashIcon,
+} from "@/components/icons/DeskIcons";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -34,12 +33,32 @@ interface ClipItemProps {
 
 const TYPE_META: Record<
   ClipType,
-  { label: string; Icon: typeof FileText }
+  {
+    label: string;
+    Icon: ComponentType<{ className?: string }>;
+    iconClass: string;
+  }
 > = {
-  text: { label: "Text", Icon: FileText },
-  link: { label: "Link", Icon: Link2 },
-  code: { label: "Code", Icon: Code2 },
-  image: { label: "Image", Icon: ImageIcon },
+  text: {
+    label: "Text",
+    Icon: TextSlipIcon,
+    iconClass: "text-[var(--text-muted)]",
+  },
+  link: {
+    label: "Link",
+    Icon: LinkFolioIcon,
+    iconClass: "text-[var(--accent-bright)]",
+  },
+  code: {
+    label: "Code",
+    Icon: CodeBracketIcon,
+    iconClass: "text-[var(--sage)]",
+  },
+  image: {
+    label: "Image",
+    Icon: ImagePlateIcon,
+    iconClass: "text-[var(--accent)]",
+  },
 };
 
 function formatRelativeTime(timestampMs: number): string {
@@ -65,7 +84,8 @@ export function ClipItem({
   onDelete,
 }: ClipItemProps) {
   const itemRef = useRef<HTMLDivElement>(null);
-  const { label, Icon } = TYPE_META[clip.content_type] ?? TYPE_META.text;
+  const { label, Icon, iconClass } =
+    TYPE_META[clip.content_type] ?? TYPE_META.text;
   const displayPreview = clip.preview ?? clip.content;
 
   useEffect(() => {
@@ -77,71 +97,77 @@ export function ClipItem({
   return (
     <motion.div
       ref={itemRef}
-      layout="position"
-      initial={{ opacity: 0, y: -6 }}
+      initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
+      exit={{ opacity: 0, scale: 0.985 }}
+      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
       role="option"
       aria-selected={isSelected}
+      data-selected={isSelected}
       onMouseEnter={onSelect}
-      className={cn(
-        "glass-card group relative overflow-hidden rounded-xl border transition-colors duration-150",
-        isSelected
-          ? "border-[var(--border-accent)] bg-[var(--bg-card-hover)] ring-1 ring-[var(--border-accent)]"
-          : clip.pinned
-            ? "border-[var(--border-accent)]"
-            : "border-[var(--border-subtle)]",
-      )}
+      className="group-row group relative min-w-0 max-w-full"
     >
-      {(isSelected || clip.pinned) && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "absolute inset-y-2 left-0 w-0.5 rounded-r-full",
-            isSelected ? "bg-[var(--accent-bright)]" : "bg-[var(--accent)]/70",
-          )}
-        />
-      )}
-
       <button
         type="button"
         onClick={() => {
           onSelect();
           void onCopy(clip.id);
         }}
-        className="w-full cursor-pointer rounded-xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="block w-full min-w-0 cursor-pointer overflow-hidden rounded-[11px] px-3 pt-2.5 pb-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
       >
-        <div className="mb-2 flex items-center justify-between gap-2 pr-24">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={cn(
-                "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
-                clip.pinned || isSelected
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-bright)]"
-                  : "bg-[var(--bg-subtle)] text-[var(--text-muted)]",
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" />
-            </span>
-            <Badge variant={clip.pinned ? "default" : "secondary"}>
-              {label}
-            </Badge>
+        {/* Content first — clear primary hierarchy */}
+        <div className="min-w-0">
+          {clip.content_type === "image" ? (
+            <div className="overflow-hidden rounded-[8px] bg-[var(--bg-inset)] p-1.5">
+              <img
+                src={displayPreview}
+                alt="Copied image preview"
+                className="max-h-48 w-full max-w-full rounded object-contain"
+                loading="lazy"
+              />
+            </div>
+          ) : clip.content_type === "code" ? (
+            <pre className="font-mono max-h-24 max-w-full overflow-x-hidden overflow-y-hidden rounded-[8px] bg-[var(--bg-inset)] px-2.5 py-2 text-[0.84375rem] leading-[1.48] tracking-[-0.01em] text-[var(--text-primary)] whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {displayPreview}
+            </pre>
+          ) : clip.content_type === "link" ? (
+            <p className="line-clamp-2 break-all [overflow-wrap:anywhere] text-[0.96875rem] font-normal leading-[1.4] tracking-[-0.006em] text-[var(--accent-bright)] underline decoration-[var(--border-accent)] underline-offset-2">
+              {displayPreview}
+            </p>
+          ) : (
+            <p className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere] text-[0.96875rem] font-normal leading-[1.42] tracking-[-0.008em] text-[var(--text-primary)]">
+              {displayPreview}
+            </p>
+          )}
+        </div>
+
+        {/* Quiet unboxed metadata line beneath content */}
+        <div className="mt-1.5 flex min-w-0 items-center justify-between gap-2 pr-[5.25rem] text-[0.78125rem] leading-[1.35] tracking-[0.005em] text-[var(--text-muted)]">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Icon className={cn("h-[13px] w-[13px] shrink-0", iconClass)} />
+            <span className="shrink-0 font-medium">{label}</span>
             {clip.source_app && (
-              <span className="truncate text-[11px] text-[var(--text-muted)]">
-                {clip.source_app}
+              <span className="truncate text-[var(--text-muted)]/85">
+                · {clip.source_app}
               </span>
             )}
+            {clip.pinned && (
+              <PinIcon
+                filled
+                className="h-3 w-3 shrink-0 text-[var(--accent-bright)]"
+              />
+            )}
           </div>
-          <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+
+          <span className="tabular-nums shrink-0 text-[0.75rem] text-[var(--text-muted)]/85">
             {convertedFeedback ? (
-              <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
-                <Check className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--sage)]">
+                <CheckTickIcon className="h-3 w-3" />
                 To todo
               </span>
             ) : copiedFeedback ? (
               <span className="inline-flex items-center gap-1 font-medium text-[var(--accent-bright)]">
-                <Check className="h-3 w-3" />
+                <CheckTickIcon className="h-3 w-3" />
                 Copied
               </span>
             ) : (
@@ -149,32 +175,17 @@ export function ClipItem({
             )}
           </span>
         </div>
-
-        {clip.content_type === "image" ? (
-          <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-1.5">
-            <img
-              src={displayPreview}
-              alt="Copied image preview"
-              className="max-h-36 w-full rounded object-contain"
-              loading="lazy"
-            />
-          </div>
-        ) : clip.content_type === "code" ? (
-          <pre className="max-h-24 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-2 font-mono text-xs leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-words">
-            {displayPreview}
-          </pre>
-        ) : clip.content_type === "link" ? (
-          <p className="line-clamp-2 break-all text-[13px] leading-snug text-[var(--accent-bright)]">
-            {displayPreview}
-          </p>
-        ) : (
-          <p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px] leading-snug text-[var(--text-primary)]">
-            {displayPreview}
-          </p>
-        )}
       </button>
 
-      <div className="absolute top-2.5 right-2.5 flex items-center gap-0.5">
+      {/* Quiet right-aligned action strip in the metadata row */}
+      <div
+        className={cn(
+          "absolute right-2 bottom-1.5 flex items-center gap-0.5 transition-opacity duration-150",
+          isSelected || clip.pinned
+            ? "opacity-100"
+            : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+        )}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -186,9 +197,9 @@ export function ClipItem({
                 e.stopPropagation();
                 void onConvertToTodo(clip.id);
               }}
-              className="opacity-70 group-hover:opacity-100"
+              className="h-6 w-6"
             >
-              <ListPlus className="h-3.5 w-3.5" />
+              <ClipToTodoIcon className="h-3.5 w-3.5" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Convert to todo (T)</TooltipContent>
@@ -206,13 +217,14 @@ export function ClipItem({
                 void onTogglePin(clip.id);
               }}
               className={cn(
-                clip.pinned
-                  ? "text-[var(--accent-bright)]"
-                  : "opacity-70 group-hover:opacity-100",
+                "h-6 w-6",
+                clip.pinned && "text-[var(--accent-bright)]",
               )}
             >
-              <Pin
-                className={cn("h-3.5 w-3.5", clip.pinned && "fill-current")}
+              <PinIcon
+                filled={clip.pinned}
+                data-pinned={clip.pinned}
+                className="pin-tack-icon h-3.5 w-3.5"
               />
             </Button>
           </TooltipTrigger>
@@ -232,9 +244,9 @@ export function ClipItem({
                 e.stopPropagation();
                 void onDelete(clip.id);
               }}
-              className="opacity-70 group-hover:opacity-100"
+              className="h-6 w-6"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <TrashIcon className="h-3.5 w-3.5" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Delete clip (Del)</TooltipContent>

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import Fuse from "fuse.js";
-import { ClipboardList, Search } from "lucide-react";
 import { ClipItem } from "@/components/ClipItem";
-import { Badge } from "@/components/ui/badge";
+import {
+  DrawerTabIcon,
+  SearchLoupeIcon,
+} from "@/components/icons/DeskIcons";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   convertClipToTodo,
@@ -265,10 +267,40 @@ export function ClipPanel({
 
   const pinnedCount = clips.filter((c) => c.pinned).length;
   const unpinnedCount = clips.length - pinnedCount;
+  const splitGroups = !trimmedQuery && pinnedCount > 0 && unpinnedCount > 0;
+
+  const indexedClips = useMemo(
+    () => visibleClips.map((clip, index) => ({ clip, index })),
+    [visibleClips],
+  );
+  const pinnedGroup = splitGroups
+    ? indexedClips.filter((entry) => entry.clip.pinned)
+    : [];
+  const recentGroup = splitGroups
+    ? indexedClips.filter((entry) => !entry.clip.pinned)
+    : indexedClips;
+
+  function renderClipEntry({ clip, index }: { clip: Clip; index: number }) {
+    return (
+      <ClipItem
+        key={clip.id}
+        clip={clip}
+        isSelected={index === selectedIndex}
+        copiedFeedback={copiedClipId === clip.id}
+        convertedFeedback={convertedClipId === clip.id}
+        onSelect={() => setSelectedIndex(index)}
+        onCopy={handleCopy}
+        onTogglePin={handleTogglePin}
+        onConvertToTodo={handleConvertToTodo}
+        onDelete={handleDelete}
+      />
+    );
+  }
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]">
+      {/* Quiet inline capture status — no boxed bar or pills */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 pt-2 pb-1 text-[0.78125rem] leading-[1.35] tracking-[0.005em] text-[var(--text-muted)]">
         <button
           type="button"
           onClick={() => void handleTogglePause()}
@@ -278,102 +310,107 @@ export function ClipPanel({
               ? "Resume clipboard capture"
               : "Pause clipboard capture"
           }
-          className="inline-flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <span
+            aria-hidden="true"
             className={cn(
-              "inline-block h-2 w-2 rounded-full",
-              capturePaused
-                ? "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]"
-                : "bg-emerald-400/90 shadow-[0_0_8px_rgba(52,211,153,0.65)]",
+              "inline-block h-1.5 w-1.5 rounded-full",
+              capturePaused ? "bg-[var(--accent)]" : "bg-[var(--sage)]",
             )}
           />
           <span>
             {capturePaused ? "Capture paused" : "Watching clipboard"}
           </span>
         </button>
-        <div className="flex items-center gap-1.5">
-          {pinnedCount > 0 && (
-            <Badge variant="default">{pinnedCount} pinned</Badge>
-          )}
-          <Badge variant="secondary">
-            {unpinnedCount}/{historyLimit}
-          </Badge>
-        </div>
+
+        <span className="tabular-nums text-[0.78125rem] text-[var(--text-muted)]/85">
+          {pinnedCount > 0 ? `${pinnedCount} pinned · ` : ""}
+          {unpinnedCount}/{historyLimit}
+        </span>
       </div>
 
       {error && (
         <div
           role="status"
           aria-live="polite"
-          className="mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+          className="mx-4 mt-1.5 rounded-lg border border-[var(--wax-border)] bg-[var(--wax-soft)] px-3 py-1.5 text-[0.8125rem] text-[var(--wax)]"
         >
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="flex flex-1 flex-col gap-2.5 p-4" aria-busy="true">
-          {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              className="skeleton-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
-            >
-              <div className="mb-2.5 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="h-6 w-6 rounded-md bg-[var(--bg-subtle)]" />
-                  <div className="h-4 w-12 rounded-md bg-[var(--bg-subtle)]" />
-                </div>
-                <div className="h-3 w-10 rounded bg-[var(--bg-subtle)]" />
-              </div>
-              <div className="space-y-1.5">
+        <div className="px-4 pt-2 pb-5" aria-busy="true">
+          <div className="group-card skeleton-slip divide-y divide-[var(--row-divider)]">
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="space-y-2 p-3">
                 <div className="h-3.5 w-11/12 rounded bg-[var(--bg-subtle)]" />
                 <div className="h-3.5 w-3/4 rounded bg-[var(--bg-subtle)]" />
+                <div className="flex justify-between pt-0.5">
+                  <div className="h-3 w-16 rounded bg-[var(--bg-subtle)]" />
+                  <div className="h-3 w-10 rounded bg-[var(--bg-subtle)]" />
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       ) : visibleClips.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-          <div className="relative mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-accent)] bg-[var(--bg-card)] text-[var(--accent-bright)] shadow-[0_0_28px_rgba(139,92,246,0.18)]">
+          <div className="group-card mb-3.5 inline-flex h-12 w-12 items-center justify-center text-[var(--accent-bright)]">
             {trimmedQuery ? (
-              <Search className="h-5 w-5" />
+              <SearchLoupeIcon className="h-5 w-5" />
             ) : (
-              <ClipboardList className="h-5 w-5" />
+              <DrawerTabIcon className="h-5 w-5" />
             )}
           </div>
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            {trimmedQuery ? "No matching clips" : "No clips captured yet"}
+          <p className="font-serif text-[1.0625rem] font-semibold leading-[1.25] tracking-[-0.014em] text-[var(--text-primary)]">
+            {trimmedQuery ? "No matching clips" : "Your clip tray is clear"}
           </p>
-          <p className="mt-1 max-w-[260px] text-xs leading-relaxed text-[var(--text-muted)]">
+          <p className="mt-1 max-w-[270px] text-[0.78125rem] leading-[1.42] tracking-[0.004em] text-[var(--text-muted)]">
             {trimmedQuery
               ? `Nothing in your clipboard history matched "${trimmedQuery}".`
-              : "Copy text, a link, code, or an image anywhere on your desktop and it will appear here automatically."}
+              : "Copy text, a link, code, or an image anywhere on your desktop to file it here."}
           </p>
         </div>
       ) : (
-        <ScrollArea className="min-h-0 flex-1">
+        <ScrollArea className="min-h-0 min-w-0 flex-1">
           <div
             role="listbox"
             aria-label="Clipboard history"
-            className="flex flex-col gap-2.5 p-4"
+            className="flex min-w-0 flex-col gap-3.5 px-4 pt-2 pb-5"
           >
-            <AnimatePresence mode="popLayout" initial={false}>
-              {visibleClips.map((clip, index) => (
-                <ClipItem
-                  key={clip.id}
-                  clip={clip}
-                  isSelected={index === selectedIndex}
-                  copiedFeedback={copiedClipId === clip.id}
-                  convertedFeedback={convertedClipId === clip.id}
-                  onSelect={() => setSelectedIndex(index)}
-                  onCopy={handleCopy}
-                  onTogglePin={handleTogglePin}
-                  onConvertToTodo={handleConvertToTodo}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </AnimatePresence>
+            {splitGroups && (
+              <div className="min-w-0">
+                <p
+                  role="presentation"
+                  className="px-1.5 pb-1.5 text-[0.6875rem] font-semibold tracking-[0.09em] text-[var(--accent-bright)]/85 uppercase"
+                >
+                  Pinned
+                </p>
+                <div className="group-card">
+                  <AnimatePresence initial={false}>
+                    {pinnedGroup.map(renderClipEntry)}
+                  </AnimatePresence>
+                </div>
+              </div>
+            )}
+
+            <div className="min-w-0">
+              {splitGroups && (
+                <p
+                  role="presentation"
+                  className="px-1.5 pb-1.5 text-[0.6875rem] font-semibold tracking-[0.09em] text-[var(--text-muted)]/85 uppercase"
+                >
+                  Recent
+                </p>
+              )}
+              <div className="group-card">
+                <AnimatePresence initial={false}>
+                  {recentGroup.map(renderClipEntry)}
+                </AnimatePresence>
+              </div>
+            </div>
           </div>
         </ScrollArea>
       )}

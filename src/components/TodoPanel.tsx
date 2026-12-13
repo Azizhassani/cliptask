@@ -10,13 +10,17 @@ import {
 } from "react";
 import { AnimatePresence } from "framer-motion";
 import Fuse from "fuse.js";
-import { CheckSquare, Plus, Search, X } from "lucide-react";
 import {
   PRIORITY_OPTIONS,
   RECURRING_OPTIONS,
   TodoItem,
 } from "@/components/TodoItem";
-import { Badge } from "@/components/ui/badge";
+import {
+  CloseIcon,
+  LedgerTabIcon,
+  PlusIcon,
+  SearchLoupeIcon,
+} from "@/components/icons/DeskIcons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -392,130 +396,132 @@ export function TodoPanel({
   ]);
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]">
+      {/* Quick-add folio entry */}
       <form
         onSubmit={handleAddSubmit}
-        className="border-b border-[var(--border-subtle)] bg-[var(--bg-header)]/50 px-4 py-3"
+        className="min-w-0 px-4 pt-2 pb-1.5"
         noValidate
       >
-        <div className="flex items-center gap-2">
-          <label htmlFor={titleInputId} className="sr-only">
-            New todo title
-          </label>
-          <Input
-            ref={titleInputRef}
-            id={titleInputId}
-            name="title"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (titleInvalid) {
-                setTitleInvalid(false);
-                setError(null);
-              }
-            }}
-            onKeyDown={handleTitleKeyDown}
-            placeholder="Add a task…"
-            enterKeyHint="done"
-            aria-invalid={titleInvalid}
-            required
-          />
-          <Button type="submit" size="default" disabled={submitting}>
-            <Plus className="h-4 w-4" />
-            Add
-          </Button>
-        </div>
-
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <fieldset className="flex items-center gap-0.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-inset)] p-0.5">
-            <legend className="sr-only">Priority</legend>
-            {PRIORITY_OPTIONS.map((opt) => (
-              <label
-                key={opt.value}
-                className={cn(
-                  "cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-                  priority === opt.value
-                    ? "bg-[var(--accent-soft)] text-[var(--text-primary)] ring-1 ring-[var(--border-accent)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={priorityGroupName}
-                  value={opt.value}
-                  checked={priority === opt.value}
-                  onChange={() => setPriority(opt.value)}
-                  className="sr-only"
-                />
-                {opt.label}
-              </label>
-            ))}
-          </fieldset>
-
-          <div className="flex items-center gap-1">
-            <label htmlFor={dueInputId} className="sr-only">
-              Due date
-            </label>
-            <input
-              id={dueInputId}
-              name="dueDate"
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              aria-label="Due date"
-              className="h-7 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-inset)] px-2 text-[11px] text-[var(--text-primary)] focus-visible:border-[var(--border-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            />
-            {dueDate && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Clear due date"
-                onClick={() => setDueDate("")}
-              >
-                <X className="h-3 w-3" />
-              </Button>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor={recurringId} className="sr-only">
-              Repeat
-            </label>
-            <select
-              id={recurringId}
-              aria-label="Repeat"
-              value={recurring}
-              onChange={(e) =>
-                setRecurring(e.target.value as "" | RecurringInterval)
-              }
-              className="h-7 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-inset)] px-2 text-[11px] text-[var(--text-primary)] focus-visible:border-[var(--border-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              {RECURRING_OPTIONS.map((opt) => (
-                <option key={opt.value || "none"} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="min-w-[74px] flex-1">
-            <label htmlFor={tagInputId} className="sr-only">
-              Tag
+        <div className="group-card p-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <label htmlFor={titleInputId} className="sr-only">
+              New todo title
             </label>
             <Input
-              id={tagInputId}
-              name="tag"
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
-              placeholder="Tag"
-              className="h-7 px-2 text-[11px]"
+              ref={titleInputRef}
+              id={titleInputId}
+              name="title"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (titleInvalid) {
+                  setTitleInvalid(false);
+                  setError(null);
+                }
+              }}
+              onKeyDown={handleTitleKeyDown}
+              placeholder="Record a task… (N)"
+              enterKeyHint="done"
+              aria-invalid={titleInvalid}
+              required
+              className="min-w-0 flex-1"
             />
+            <Button type="submit" size="default" disabled={submitting} className="shrink-0">
+              <PlusIcon className="h-3.5 w-3.5" />
+              Add
+            </Button>
+          </div>
+
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5">
+            <fieldset className="flex items-center gap-1.5">
+              <legend className="sr-only">Priority</legend>
+              {PRIORITY_OPTIONS.map((opt) => (
+                <label
+                  key={opt.value}
+                  data-priority={opt.value}
+                  data-selected={priority === opt.value}
+                  className="priority-choice"
+                >
+                  <input
+                    type="radio"
+                    name={priorityGroupName}
+                    value={opt.value}
+                    checked={priority === opt.value}
+                    onChange={() => setPriority(opt.value)}
+                    className="sr-only"
+                  />
+                  {opt.label}
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="flex items-center gap-1">
+              <label htmlFor={dueInputId} className="sr-only">
+                Due date
+              </label>
+              <input
+                id={dueInputId}
+                name="dueDate"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                aria-label="Due date"
+                className="tabular-nums h-7 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 text-[0.75rem] text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+              />
+              {dueDate && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Clear due date"
+                  onClick={() => setDueDate("")}
+                >
+                  <CloseIcon className="h-3 w-3" />
+                </Button>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor={recurringId} className="sr-only">
+                Repeat
+              </label>
+              <select
+                id={recurringId}
+                aria-label="Repeat"
+                value={recurring}
+                onChange={(e) =>
+                  setRecurring(e.target.value as "" | RecurringInterval)
+                }
+                className="h-7 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 text-[0.75rem] text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+              >
+                {RECURRING_OPTIONS.map((opt) => (
+                  <option key={opt.value || "none"} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="min-w-[74px] flex-1">
+              <label htmlFor={tagInputId} className="sr-only">
+                Tag
+              </label>
+              <Input
+                id={tagInputId}
+                name="tag"
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+                placeholder="Tag"
+                className="h-7 px-2 text-[0.75rem]"
+              />
+            </div>
           </div>
         </div>
       </form>
 
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2">
+      {/* Quiet inline filter & count row */}
+      <div className="flex items-center justify-between px-4 pt-1 pb-1.5 text-[0.78125rem] leading-[1.35] tracking-[0.005em]">
         <div className="flex items-center gap-1">
           {(["all", "active", "done"] as const).map((tab) => (
             <button
@@ -523,10 +529,10 @@ export function TodoPanel({
               type="button"
               onClick={() => setFilter(tab)}
               className={cn(
-                "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-colors",
+                "cursor-pointer rounded-full px-2.5 py-0.5 text-[0.78125rem] font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
                 filter === tab
                   ? "bg-[var(--accent-soft)] text-[var(--accent-bright)]"
-                  : "text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
               )}
             >
               {tab}
@@ -534,99 +540,103 @@ export function TodoPanel({
           ))}
         </div>
 
-        <Badge variant="secondary">
-          {activeCount} open / {todos.length}
-        </Badge>
+        <span className="tabular-nums text-[var(--text-muted)]/85">
+          {activeCount} open · {todos.length}
+        </span>
       </div>
 
       {error && (
         <div
           role="status"
           aria-live="polite"
-          className="mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+          className="mx-4 mb-1.5 rounded-lg border border-[var(--wax-border)] bg-[var(--wax-soft)] px-3 py-1.5 text-[0.8125rem] text-[var(--wax)]"
         >
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="flex flex-1 flex-col gap-2.5 p-4" aria-busy="true">
-          {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              className="skeleton-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
-            >
-              <div className="flex items-start gap-2.5">
-                <div className="mt-0.5 h-[18px] w-[18px] rounded-md bg-[var(--bg-subtle)]" />
-                <div className="flex-1 space-y-2">
+        <div className="px-4 pt-1.5 pb-5" aria-busy="true">
+          <div className="group-card skeleton-slip divide-y divide-[var(--row-divider)]">
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="flex items-start gap-2.5 p-3">
+                <div className="mt-0.5 h-4 w-4 rounded bg-[var(--bg-subtle)]" />
+                <div className="flex-1 space-y-1.5">
                   <div className="h-3.5 w-3/4 rounded bg-[var(--bg-subtle)]" />
-                  <div className="flex gap-1.5">
-                    <div className="h-4 w-12 rounded-md bg-[var(--bg-subtle)]" />
-                    <div className="h-4 w-16 rounded-md bg-[var(--bg-subtle)]" />
+                  <div className="flex gap-2">
+                    <div className="h-3 w-10 rounded bg-[var(--bg-subtle)]" />
+                    <div className="h-3 w-14 rounded bg-[var(--bg-subtle)]" />
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       ) : visibleTodos.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-          <div className="relative mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-accent)] bg-[var(--bg-card)] text-[var(--accent-bright)] shadow-[0_0_28px_rgba(139,92,246,0.18)]">
+          <div className="group-card mb-3.5 inline-flex h-12 w-12 items-center justify-center text-[var(--accent-bright)]">
             {trimmedQuery ? (
-              <Search className="h-5 w-5" />
+              <SearchLoupeIcon className="h-5 w-5" />
             ) : (
-              <CheckSquare className="h-5 w-5" />
+              <LedgerTabIcon className="h-5 w-5" />
             )}
           </div>
-          <p className="text-sm font-medium text-[var(--text-primary)]">
+          <p className="font-serif text-[1.0625rem] font-semibold leading-[1.25] tracking-[-0.014em] text-[var(--text-primary)]">
             {trimmedQuery
               ? "No matching tasks"
               : todos.length === 0
-                ? "No tasks yet"
+                ? "The ledger is open"
                 : `No ${filter} tasks`}
           </p>
-          <p className="mt-1 max-w-[260px] text-xs leading-relaxed text-[var(--text-muted)]">
+          <p className="mt-1 max-w-[270px] text-[0.78125rem] leading-[1.45] text-[var(--text-muted)]">
             {trimmedQuery
               ? `No tasks matched "${trimmedQuery}".`
               : todos.length === 0
-                ? "Press N or add a task above with an optional priority, due date, repeat, or tag."
-                : "Switch filters above to see your other tasks."}
+                ? "Press N or jot a task above with an optional priority, due date, repeat, or tag."
+                : "Switch filters above to review your other tasks."}
           </p>
         </div>
       ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <div
-            role="listbox"
-            aria-label="Todo list"
-            className="flex flex-col gap-2.5 p-4"
-          >
-            <AnimatePresence mode="popLayout" initial={false}>
-              {visibleTodos.map((todo, index) => (
-                <TodoItem
-                  key={todo.id}
-                  todo={todo}
-                  isSelected={index === selectedIndex}
-                  editTriggerCount={editTriggerCount}
-                  canReorder={!todo.completed && !trimmedQuery && filter !== "done"}
-                  isDragTarget={dragTargetId === todo.id && draggedTodoId !== todo.id}
-                  onSelect={() => setSelectedIndex(index)}
-                  onEditingChange={setIsAnyEditing}
-                  onToggleComplete={handleToggleComplete}
-                  onUpdate={handleUpdate}
-                  onDelete={handleDelete}
-                  onAddSubtask={handleAddSubtask}
-                  onToggleSubtask={handleToggleSubtask}
-                  onDeleteSubtask={handleDeleteSubtask}
-                  onDragStart={(id) => setDraggedTodoId(id)}
-                  onDragOverItem={(id) => setDragTargetId(id)}
-                  onDropOnItem={handleDropOnItem}
-                  onDragEnd={() => {
-                    setDraggedTodoId(null);
-                    setDragTargetId(null);
-                  }}
-                />
-              ))}
-            </AnimatePresence>
+        <ScrollArea className="min-h-0 min-w-0 flex-1">
+          <div className="min-w-0 px-4 pt-1.5 pb-5">
+            {/* Unified elevated ledger group */}
+            <div
+              role="listbox"
+              aria-label="Todo list"
+              className="group-card min-w-0"
+            >
+              <AnimatePresence initial={false}>
+                {visibleTodos.map((todo, index) => (
+                  <TodoItem
+                    key={todo.id}
+                    todo={todo}
+                    isSelected={index === selectedIndex}
+                    editTriggerCount={editTriggerCount}
+                    canReorder={
+                      !todo.completed && !trimmedQuery && filter !== "done"
+                    }
+                    isDragTarget={
+                      dragTargetId === todo.id && draggedTodoId !== todo.id
+                    }
+                    onSelect={() => setSelectedIndex(index)}
+                    onEditingChange={setIsAnyEditing}
+                    onToggleComplete={handleToggleComplete}
+                    onUpdate={handleUpdate}
+                    onDelete={handleDelete}
+                    onAddSubtask={handleAddSubtask}
+                    onToggleSubtask={handleToggleSubtask}
+                    onDeleteSubtask={handleDeleteSubtask}
+                    onDragStart={(id) => setDraggedTodoId(id)}
+                    onDragOverItem={(id) => setDragTargetId(id)}
+                    onDropOnItem={handleDropOnItem}
+                    onDragEnd={() => {
+                      setDraggedTodoId(null);
+                      setDragTargetId(null);
+                    }}
+                  />
+                ))}
+              </AnimatePresence>
+            </div>
           </div>
         </ScrollArea>
       )}

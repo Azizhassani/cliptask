@@ -10,21 +10,19 @@ import {
 } from "react";
 import { motion } from "framer-motion";
 import {
-  AlertCircle,
-  Calendar,
-  ChevronDown,
-  ChevronRight,
-  Flag,
-  GripVertical,
-  ListChecks,
-  Pencil,
-  Plus,
-  Repeat,
-  Tag,
-  Trash2,
-  X,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+  AlertWaxIcon,
+  CalendarIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  EditNibIcon,
+  GripDotsIcon,
+  PlusIcon,
+  RepeatIcon,
+  SubtasksIcon,
+  TagIcon,
+  TrashIcon,
+} from "@/components/icons/DeskIcons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -68,25 +66,10 @@ interface TodoItemProps {
 export const PRIORITY_OPTIONS: Array<{
   value: TodoPriority;
   label: string;
-  badgeClass: string;
 }> = [
-  {
-    value: 1,
-    label: "Low",
-    badgeClass:
-      "bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]",
-  },
-  {
-    value: 2,
-    label: "Med",
-    badgeClass:
-      "bg-[var(--accent-soft)] text-[var(--accent-bright)] border-[var(--border-accent)]",
-  },
-  {
-    value: 3,
-    label: "High",
-    badgeClass: "bg-amber-500/15 text-amber-400 border-amber-500/30",
-  },
+  { value: 1, label: "Low" },
+  { value: 2, label: "Med" },
+  { value: 3, label: "High" },
 ];
 
 export const RECURRING_OPTIONS: Array<{
@@ -235,19 +218,19 @@ export function TodoItem({
   if (editing) {
     return (
       <motion.form
-        layout="position"
         initial={{ opacity: 0, y: -4 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
         onSubmit={handleSave}
         onKeyDown={handleEditKeyDown}
-        className="glass-card rounded-xl border border-[var(--border-accent)] p-3 ring-1 ring-[var(--border-accent)]"
+        data-selected="true"
+        className="group-row p-3"
       >
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           <div>
             <label
               htmlFor={editTitleId}
-              className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+              className="mb-1 block text-[0.6875rem] font-medium text-[var(--text-muted)]"
             >
               Title
             </label>
@@ -261,21 +244,18 @@ export function TodoItem({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-2">
             <fieldset className="min-w-0">
-              <legend className="mb-1 text-[11px] font-medium text-[var(--text-muted)]">
+              <legend className="mb-1 text-[0.6875rem] font-medium text-[var(--text-muted)]">
                 Priority
               </legend>
-              <div className="flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-inset)] p-1">
+              <div className="flex items-center gap-1.5 py-0.5">
                 {PRIORITY_OPTIONS.map((opt) => (
                   <label
                     key={opt.value}
-                    className={cn(
-                      "flex flex-1 cursor-pointer items-center justify-center rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                      priority === opt.value
-                        ? "bg-[var(--accent-soft)] text-[var(--text-primary)] ring-1 ring-[var(--border-accent)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-                    )}
+                    data-priority={opt.value}
+                    data-selected={priority === opt.value}
+                    className="priority-choice flex-1"
                   >
                     <input
                       type="radio"
@@ -294,7 +274,7 @@ export function TodoItem({
             <div className="min-w-0">
               <label
                 htmlFor={editDueId}
-                className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                className="mb-1 block text-[0.6875rem] font-medium text-[var(--text-muted)]"
               >
                 Due date
               </label>
@@ -304,16 +284,16 @@ export function TodoItem({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="h-[34px] px-2.5 text-xs"
+                className="tabular-nums h-[30px] px-2 text-xs"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-2">
             <div className="min-w-0">
               <label
                 htmlFor={editRecurringId}
-                className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                className="mb-1 block text-[0.6875rem] font-medium text-[var(--text-muted)]"
               >
                 Repeat
               </label>
@@ -323,7 +303,7 @@ export function TodoItem({
                 onChange={(e) =>
                   setRecurring(e.target.value as "" | RecurringInterval)
                 }
-                className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-inset)] px-2.5 text-xs text-[var(--text-primary)] focus-visible:border-[var(--border-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="h-8 w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 text-xs text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
               >
                 {RECURRING_OPTIONS.map((opt) => (
                   <option key={opt.value || "none"} value={opt.value}>
@@ -336,7 +316,7 @@ export function TodoItem({
             <div className="min-w-0">
               <label
                 htmlFor={editTagId}
-                className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                className="mb-1 block text-[0.6875rem] font-medium text-[var(--text-muted)]"
               >
                 Tag
               </label>
@@ -354,7 +334,7 @@ export function TodoItem({
           <div>
             <label
               htmlFor={editNotesId}
-              className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+              className="mb-1 block text-[0.6875rem] font-medium text-[var(--text-muted)]"
             >
               Notes
             </label>
@@ -365,11 +345,11 @@ export function TodoItem({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional details…"
-              className="w-full resize-y rounded-lg border border-[var(--border-strong)] bg-[var(--bg-inset)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus-visible:border-[var(--border-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="w-full resize-y rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-0.5">
+          <div className="flex items-center justify-end gap-1.5 pt-0.5">
             <Button
               type="button"
               variant="ghost"
@@ -391,34 +371,21 @@ export function TodoItem({
   return (
     <motion.div
       ref={itemRef}
-      layout="position"
-      initial={{ opacity: 0, y: -6 }}
+      initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
+      exit={{ opacity: 0, scale: 0.985 }}
+      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
       role="option"
       aria-selected={isSelected}
+      data-selected={isSelected}
       onMouseEnter={onSelect}
       onClick={onSelect}
       className={cn(
-        "glass-card group relative overflow-hidden rounded-xl border transition-colors duration-150",
+        "group-row group relative min-w-0 max-w-full",
         isDragTarget && "border-t-2 border-t-[var(--accent)]",
-        isSelected
-          ? "border-[var(--border-accent)] bg-[var(--bg-card-hover)] ring-1 ring-[var(--border-accent)]"
-          : todo.completed
-            ? "border-[var(--border-subtle)] opacity-70"
-            : todo.priority === 3
-              ? "border-amber-500/30"
-              : "border-[var(--border-subtle)]",
+        todo.completed && "opacity-60",
       )}
     >
-      {isSelected && (
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-2 left-0 w-0.5 rounded-r-full bg-[var(--accent-bright)]"
-        />
-      )}
-
       <div
         draggable={canReorder}
         onDragStart={(e: DragEvent<HTMLDivElement>) => {
@@ -439,21 +406,22 @@ export function TodoItem({
           onDropOnItem(todo.id);
         }}
         onDragEnd={onDragEnd}
-        className="p-3"
+        className="flex min-w-0 items-stretch"
       >
-        <div className="flex items-start gap-2 pr-14">
+        {/* Ruled ledger margin column: grip + chamfered checkbox */}
+        <div className="flex w-10 shrink-0 items-start justify-center gap-0.5 border-r border-[var(--ledger-margin)] py-2.5 pr-1 pl-1.5">
           {canReorder && (
             <span
               title="Drag or Alt+↑/↓ to reorder"
-              className="mt-1.5 cursor-grab text-[var(--text-muted)]/60 opacity-50 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
+              className="mt-1 cursor-grab text-[var(--text-muted)]/55 opacity-40 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
             >
-              <GripVertical className="h-3.5 w-3.5" />
+              <GripDotsIcon className="h-3.5 w-3.5" />
             </span>
           )}
 
           <label
             htmlFor={checkboxId}
-            className="flex min-h-[32px] min-w-[24px] cursor-pointer items-start pt-1"
+            className="flex min-h-[24px] cursor-pointer items-center justify-center pt-0.5"
           >
             <input
               id={checkboxId}
@@ -464,152 +432,163 @@ export function TodoItem({
               aria-label={`Mark "${todo.title}" as ${todo.completed ? "incomplete" : "complete"}`}
             />
           </label>
+        </div>
 
-          <div className="min-w-0 flex-1 pt-0.5">
-            <p
-              className={cn(
-                "break-words text-[13px] font-medium leading-snug",
-                todo.completed
-                  ? "text-[var(--text-muted)] line-through"
-                  : "text-[var(--text-primary)]",
-              )}
-            >
-              {todo.title}
+        {/* Ledger entry body */}
+        <div className="min-w-0 flex-1 py-2.5 pr-14 pl-3">
+          <p
+            className={cn(
+              "[overflow-wrap:anywhere] text-[0.96875rem] font-medium leading-[1.36] tracking-[-0.01em]",
+              todo.completed
+                ? "text-[var(--text-muted)] line-through"
+                : "text-[var(--text-primary)]",
+            )}
+          >
+            {todo.title}
+          </p>
+
+          {todo.notes && (
+            <p className="font-serif mt-0.5 line-clamp-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-[0.8125rem] italic leading-[1.44] tracking-[0.004em] text-[var(--text-muted)]">
+              {todo.notes}
             </p>
+          )}
 
-            {todo.notes && (
-              <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--text-muted)]">
-                {todo.notes}
-              </p>
-            )}
+          {/* Quiet metadata strip aligned with Clips */}
+          <div className="tabular-nums mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.78125rem] leading-[1.35] tracking-[0.005em] text-[var(--text-muted)]">
+            <span className="priority-pill" data-priority={todo.priority}>
+              {priorityMeta.label}
+            </span>
 
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <Badge className={priorityMeta.badgeClass}>
-                <Flag className="h-2.5 w-2.5" />
-                {priorityMeta.label}
-              </Badge>
-
-              {dueInfo && (
-                <Badge
-                  className={cn(
-                    dueInfo.isOverdue
-                      ? "border-red-500/35 bg-red-500/15 text-red-400"
-                      : dueInfo.isToday
-                        ? "border-[var(--border-accent)] bg-[var(--accent-soft)] text-[var(--accent-bright)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-muted)]",
-                  )}
-                >
-                  {dueInfo.isOverdue ? (
-                    <AlertCircle className="h-2.5 w-2.5" />
-                  ) : (
-                    <Calendar className="h-2.5 w-2.5" />
-                  )}
-                  {dueInfo.label}
-                </Badge>
-              )}
-
-              {todo.recurring && (
-                <Badge variant="default">
-                  <Repeat className="h-2.5 w-2.5" />
-                  {todo.recurring}
-                </Badge>
-              )}
-
-              {todo.tag && (
-                <Badge variant="outline" className="text-[var(--accent-bright)]">
-                  <Tag className="h-2.5 w-2.5" />
-                  {todo.tag}
-                </Badge>
-              )}
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSubtasksExpanded((prev) => !prev);
-                }}
-                aria-expanded={subtasksExpanded}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-              >
-                {subtasksExpanded ? (
-                  <ChevronDown className="h-2.5 w-2.5" />
-                ) : (
-                  <ChevronRight className="h-2.5 w-2.5" />
+            {dueInfo && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1",
+                  dueInfo.isOverdue
+                    ? "font-medium text-[var(--wax)]"
+                    : dueInfo.isToday
+                      ? "font-medium text-[var(--accent-bright)]"
+                      : "text-[var(--text-muted)]",
                 )}
-                <ListChecks className="h-2.5 w-2.5" />
-                {todo.subtasks.length > 0
-                  ? `${doneSubtasks}/${todo.subtasks.length}`
-                  : "Subtasks"}
-              </button>
-            </div>
-
-            {subtasksExpanded && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="mt-2.5 space-y-1.5 border-t border-[var(--border-subtle)] pt-2"
               >
-                {todo.subtasks.map((sub) => (
-                  <div
-                    key={sub.id}
-                    className="group/sub flex items-center justify-between gap-2 rounded-md px-1 py-0.5 hover:bg-[var(--bg-subtle)]"
-                  >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={sub.completed}
-                        onChange={() => void onToggleSubtask(sub.id)}
-                        className="todo-checkbox scale-90"
-                      />
-                      <span
-                        className={cn(
-                          "truncate text-xs",
-                          sub.completed
-                            ? "text-[var(--text-muted)] line-through"
-                            : "text-[var(--text-primary)]",
-                        )}
-                      >
-                        {sub.title}
-                      </span>
-                    </label>
-                    <button
-                      type="button"
-                      aria-label={`Delete subtask ${sub.title}`}
-                      onClick={() => void onDeleteSubtask(sub.id)}
-                      className="cursor-pointer rounded p-0.5 text-[var(--text-muted)] opacity-60 hover:text-red-400 group-hover/sub:opacity-100"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-
-                <form onSubmit={handleSubtaskSubmit} className="flex gap-1.5 pt-0.5">
-                  <label htmlFor={subtaskInputId} className="sr-only">
-                    Add subtask
-                  </label>
-                  <Input
-                    id={subtaskInputId}
-                    value={newSubtaskTitle}
-                    onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                    placeholder="Add checklist item…"
-                    className="h-7 px-2 text-xs"
-                  />
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    size="sm"
-                    disabled={addingSubtask}
-                    className="h-7 px-2 text-xs"
-                  >
-                    <Plus className="h-3 w-3" />
-                  </Button>
-                </form>
-              </div>
+                {dueInfo.isOverdue ? (
+                  <AlertWaxIcon className="h-[13px] w-[13px]" />
+                ) : (
+                  <CalendarIcon className="h-[13px] w-[13px]" />
+                )}
+                {dueInfo.label}
+              </span>
             )}
+
+            {todo.recurring && (
+              <span className="inline-flex items-center gap-1 text-[var(--sage)]">
+                <RepeatIcon className="h-[13px] w-[13px]" />
+                {todo.recurring}
+              </span>
+            )}
+
+            {todo.tag && (
+              <span className="inline-flex items-center gap-1 text-[var(--accent-bright)]">
+                <TagIcon className="h-[13px] w-[13px]" />
+                {todo.tag}
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSubtasksExpanded((prev) => !prev);
+              }}
+              aria-expanded={subtasksExpanded}
+              className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[0.78125rem] leading-[1.35] tracking-[0.005em] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              {subtasksExpanded ? (
+                <ChevronDownIcon className="h-3 w-3" />
+              ) : (
+                <ChevronRightIcon className="h-3 w-3" />
+              )}
+              <SubtasksIcon className="h-[13px] w-[13px]" />
+              {todo.subtasks.length > 0
+                ? `${doneSubtasks}/${todo.subtasks.length}`
+                : "Subtasks"}
+            </button>
           </div>
+
+          {subtasksExpanded && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mt-2 ml-0.5 space-y-1 border-l border-[var(--row-divider)] pl-2.5"
+            >
+              {todo.subtasks.map((sub) => (
+                <div
+                  key={sub.id}
+                  className="group/sub flex items-center justify-between gap-2 rounded px-1 py-0.5 hover:bg-[var(--bg-subtle)]"
+                >
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={sub.completed}
+                      onChange={() => void onToggleSubtask(sub.id)}
+                      className="todo-checkbox scale-90"
+                    />
+                    <span
+                      className={cn(
+                        "[overflow-wrap:anywhere] text-[0.8125rem] leading-[1.38] tracking-[-0.004em]",
+                        sub.completed
+                          ? "text-[var(--text-muted)] line-through"
+                          : "text-[var(--text-primary)]",
+                      )}
+                    >
+                      {sub.title}
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    aria-label={`Delete subtask ${sub.title}`}
+                    onClick={() => void onDeleteSubtask(sub.id)}
+                    className="cursor-pointer rounded p-0.5 text-[var(--text-muted)] opacity-50 hover:text-[var(--wax)] group-hover/sub:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    <CloseIcon className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+
+              <form onSubmit={handleSubtaskSubmit} className="flex min-w-0 gap-1.5 pt-0.5">
+                <label htmlFor={subtaskInputId} className="sr-only">
+                  Add subtask
+                </label>
+                <Input
+                  id={subtaskInputId}
+                  value={newSubtaskTitle}
+                  onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                  placeholder="Add checklist item…"
+                  className="h-7 min-w-0 flex-1 px-2 text-xs"
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={addingSubtask}
+                  aria-label="Add checklist item"
+                  className="h-7 px-2 text-xs"
+                >
+                  <PlusIcon className="h-3 w-3" />
+                </Button>
+              </form>
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+      {/* Row action controls */}
+      <div
+        className={cn(
+          "absolute top-2 right-2 flex items-center gap-0.5 transition-opacity duration-150",
+          isSelected
+            ? "opacity-100"
+            : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+        )}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -621,9 +600,9 @@ export function TodoItem({
                 e.stopPropagation();
                 startEditing();
               }}
-              className="opacity-70 group-hover:opacity-100"
+              className="h-6 w-6"
             >
-              <Pencil className="h-3.5 w-3.5" />
+              <EditNibIcon className="h-3.5 w-3.5" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Edit todo (E)</TooltipContent>
@@ -640,9 +619,9 @@ export function TodoItem({
                 e.stopPropagation();
                 void onDelete(todo.id);
               }}
-              className="opacity-70 group-hover:opacity-100"
+              className="h-6 w-6"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <TrashIcon className="h-3.5 w-3.5" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Delete todo (Del)</TooltipContent>
