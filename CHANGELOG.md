@@ -18,3 +18,10 @@ All notable deviations from `PLAN.md` and phase-by-phase notes are documented he
 
 - **Exclusion detection on Wayland (`x11rb` + MIME hint + pause toggle):** Replaced `xdotool` (not installed) with pure-Rust `x11rb` (`_NET_ACTIVE_WINDOW` → `WM_CLASS`) for X11/XWayland windows, added a Wayland `x-kde-passwordManagerHint` (`secret`) MIME-type check via `wl-clipboard-rs` for native Wayland password managers, and added a **Pause capture** toggle for manual privacy with native Wayland apps whose window class GNOME does not expose.
 - **Hotkey rebind on GNOME Wayland (portal v1):** Because GNOME 49 exposes `org.freedesktop.portal.GlobalShortcuts` version 1 (without `ConfigureShortcuts`), rebinding in Settings persists the preferred trigger to SQLite, restarts the portal session (subscribing to `ShortcutsChanged`), and displays an inline note that already-bound shortcuts on GNOME Wayland may need to be changed in **GNOME Settings → Keyboard** (while X11 rebinds live via `tauri-plugin-global-shortcut`).
+
+## Phase 7 — Packaging & Verification
+
+- **Debian & AppImage targets only:** Configured `bundle.targets` in `src-tauri/tauri.conf.json` to `["deb", "appimage"]` (omitting `rpm` since target is Kali Linux and `rpmbuild` is not installed).
+- **Quiet `--autostart` launch:** Set `"visible": false` on the `main` window in `src-tauri/tauri.conf.json`, configured `tauri-plugin-autostart` with `--autostart`, and guarded initial `window_ctrl.show` in `src-tauri/src/lib.rs` so boot autostart launches silently in the system tray without flashing the window.
+- **Release binary profile:** Added `[profile.release]` (`lto = "thin"`, `strip = true`, `codegen-units = 1`, `panic = "abort"`) in `src-tauri/Cargo.toml`.
+- **Kali Rolling AppImage build flags:** Documented `NO_STRIP=true` (for `linuxdeploy` compatibility on newer ELF binaries) and `LDAI_RUNTIME_FILE=/path/to/runtime-x86_64` (stored outside `src-tauri/target/release/bundle/` when building offline or behind a proxy where `appimagetool` cannot fetch the runtime directly).

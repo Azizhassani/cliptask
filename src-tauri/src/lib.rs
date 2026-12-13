@@ -21,7 +21,11 @@ pub fn run() {
     let hotkey_mgr = Arc::new(HotkeyManager::new());
 
     let mut builder = tauri::Builder::default()
-        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg("--autostart")
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init());
 
     if !hotkey::is_wayland_session() {
@@ -48,7 +52,10 @@ pub fn run() {
 
             tray::setup_tray(app)?;
 
-            window_ctrl.show(app.handle());
+            let started_hidden = std::env::args().any(|arg| arg == "--autostart");
+            if !started_hidden {
+                window_ctrl.show(app.handle());
+            }
             hotkey_mgr.register(app.handle(), &configured_hotkey, Arc::clone(&window_ctrl));
             notifications::start_due_notifier(app.handle().clone(), db_for_notifier);
             Ok(())

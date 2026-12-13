@@ -24,7 +24,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "center": true,
-        "visible": true
+        "visible": false
       }
     ],
     "security": {
@@ -33,7 +33,16 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["deb", "appimage"],
+    "category": "Utility",
+    "shortDescription": "Lightweight tray-resident clipboard history and todo manager",
+    "longDescription": "ClipTask is a local-only, tray-resident clipboard history and todo manager built with Tauri v2, Rust, and React.",
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "priority": "optional"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
