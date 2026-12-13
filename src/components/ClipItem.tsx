@@ -6,6 +6,7 @@ import {
   FileText,
   Image as ImageIcon,
   Link2,
+  ListPlus,
   Pin,
   Trash2,
 } from "lucide-react";
@@ -23,9 +24,11 @@ interface ClipItemProps {
   clip: Clip;
   isSelected: boolean;
   copiedFeedback?: boolean;
+  convertedFeedback?: boolean;
   onSelect: () => void;
   onCopy: (id: number) => Promise<void>;
   onTogglePin: (id: number) => Promise<void>;
+  onConvertToTodo: (id: number) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
 }
 
@@ -54,9 +57,11 @@ export function ClipItem({
   clip,
   isSelected,
   copiedFeedback = false,
+  convertedFeedback = false,
   onSelect,
   onCopy,
   onTogglePin,
+  onConvertToTodo,
   onDelete,
 }: ClipItemProps) {
   const itemRef = useRef<HTMLDivElement>(null);
@@ -83,10 +88,10 @@ export function ClipItem({
       className={cn(
         "glass-card group relative overflow-hidden rounded-xl border transition-colors duration-150",
         isSelected
-          ? "border-[#8b5cf6]/60 bg-[#1c1f2b]/95 ring-1 ring-[#8b5cf6]/45"
+          ? "border-[var(--border-accent)] bg-[var(--bg-card-hover)] ring-1 ring-[var(--border-accent)]"
           : clip.pinned
-            ? "border-[#8b5cf6]/40 shadow-[0_0_0_1px_rgba(139,92,246,0.12)]"
-            : "border-white/[0.08]",
+            ? "border-[var(--border-accent)]"
+            : "border-[var(--border-subtle)]",
       )}
     >
       {(isSelected || clip.pinned) && (
@@ -94,7 +99,7 @@ export function ClipItem({
           aria-hidden="true"
           className={cn(
             "absolute inset-y-2 left-0 w-0.5 rounded-r-full",
-            isSelected ? "bg-[#a78bfa]" : "bg-[#8b5cf6]/70",
+            isSelected ? "bg-[var(--accent-bright)]" : "bg-[var(--accent)]/70",
           )}
         />
       )}
@@ -105,16 +110,16 @@ export function ClipItem({
           onSelect();
           void onCopy(clip.id);
         }}
-        className="w-full cursor-pointer rounded-xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]"
+        className="w-full cursor-pointer rounded-xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
-        <div className="mb-2 flex items-center justify-between gap-2 pr-16">
+        <div className="mb-2 flex items-center justify-between gap-2 pr-24">
           <div className="flex min-w-0 items-center gap-2">
             <span
               className={cn(
                 "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
                 clip.pinned || isSelected
-                  ? "bg-[#8b5cf6]/20 text-[#a78bfa]"
-                  : "bg-white/[0.05] text-[#8e93a4]",
+                  ? "bg-[var(--accent-soft)] text-[var(--accent-bright)]"
+                  : "bg-[var(--bg-subtle)] text-[var(--text-muted)]",
               )}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -123,14 +128,19 @@ export function ClipItem({
               {label}
             </Badge>
             {clip.source_app && (
-              <span className="truncate text-[11px] text-[#8e93a4]">
+              <span className="truncate text-[11px] text-[var(--text-muted)]">
                 {clip.source_app}
               </span>
             )}
           </div>
-          <span className="shrink-0 text-[11px] text-[#8e93a4]">
-            {copiedFeedback ? (
-              <span className="inline-flex items-center gap-1 font-medium text-[#a78bfa]">
+          <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+            {convertedFeedback ? (
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
+                <Check className="h-3 w-3" />
+                To todo
+              </span>
+            ) : copiedFeedback ? (
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--accent-bright)]">
                 <Check className="h-3 w-3" />
                 Copied
               </span>
@@ -141,7 +151,7 @@ export function ClipItem({
         </div>
 
         {clip.content_type === "image" ? (
-          <div className="overflow-hidden rounded-lg border border-white/[0.06] bg-[#0a0b0f] p-1.5">
+          <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-1.5">
             <img
               src={displayPreview}
               alt="Copied image preview"
@@ -150,21 +160,40 @@ export function ClipItem({
             />
           </div>
         ) : clip.content_type === "code" ? (
-          <pre className="max-h-24 overflow-hidden rounded-lg border border-white/[0.06] bg-[#0a0b0f] px-2.5 py-2 font-mono text-xs leading-relaxed text-[#e5e7eb] whitespace-pre-wrap break-words">
+          <pre className="max-h-24 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-2 font-mono text-xs leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-words">
             {displayPreview}
           </pre>
         ) : clip.content_type === "link" ? (
-          <p className="line-clamp-2 break-all text-[13px] leading-snug text-[#a78bfa]">
+          <p className="line-clamp-2 break-all text-[13px] leading-snug text-[var(--accent-bright)]">
             {displayPreview}
           </p>
         ) : (
-          <p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px] leading-snug text-[#f3f4f6]">
+          <p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px] leading-snug text-[var(--text-primary)]">
             {displayPreview}
           </p>
         )}
       </button>
 
-      <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+      <div className="absolute top-2.5 right-2.5 flex items-center gap-0.5">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Convert to todo"
+              onClick={(e) => {
+                e.stopPropagation();
+                void onConvertToTodo(clip.id);
+              }}
+              className="opacity-70 group-hover:opacity-100"
+            >
+              <ListPlus className="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Convert to todo (T)</TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -178,7 +207,7 @@ export function ClipItem({
               }}
               className={cn(
                 clip.pinned
-                  ? "text-[#a78bfa] hover:text-[#c4b5fd]"
+                  ? "text-[var(--accent-bright)]"
                   : "opacity-70 group-hover:opacity-100",
               )}
             >

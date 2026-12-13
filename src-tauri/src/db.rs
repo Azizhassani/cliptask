@@ -29,6 +29,15 @@ pub struct Clip {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Subtask {
+    pub id: i64,
+    pub todo_id: i64,
+    pub title: String,
+    pub completed: bool,
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Todo {
     pub id: i64,
     pub title: String,
@@ -40,6 +49,7 @@ pub struct Todo {
     pub recurring: Option<String>,
     pub sort_order: Option<i64>,
     pub created_at: i64,
+    pub subtasks: Vec<Subtask>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -49,6 +59,7 @@ pub struct NewTodoInput {
     pub tag: Option<String>,
     pub priority: Option<i64>,
     pub due_at: Option<i64>,
+    pub recurring: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -59,6 +70,7 @@ pub struct UpdateTodoInput {
     pub tag: Option<String>,
     pub priority: i64,
     pub due_at: Option<i64>,
+    pub recurring: Option<String>,
 }
 
 pub struct Database {
@@ -144,7 +156,42 @@ fn row_to_todo(row: &rusqlite::Row<'_>) -> rusqlite::Result<Todo> {
         recurring: row.get(7)?,
         sort_order: row.get(8)?,
         created_at: row.get(9)?,
+        subtasks: Vec::new(),
     })
+}
+
+fn row_to_subtask(row: &rusqlite::Row<'_>) -> rusqlite::Result<Subtask> {
+    let completed_int: i64 = row.get(3)?;
+    Ok(Subtask {
+        id: row.get(0)?,
+        todo_id: row.get(1)?,
+        title: row.get(2)?,
+        completed: completed_int != 0,
+        sort_order: row.get(4)?,
+    })
+}
+
+fn normalize_recurring(value: Option<String>) -> Result<Option<String>, String> {
+    match normalize_optional_text(value) {
+        None => Ok(None),
+        Some(raw) => {
+            let lower = raw.to_ascii_lowercase();
+            match lower.as_str() {
+                "daily" | "weekly" | "monthly" => Ok(Some(lower)),
+                _ => Err(format!("Unsupported recurring interval: '{raw}'")),
+            }
+        }
+    }
+}
+
+fn next_recurring_due(base_ms: i64, interval: &str) -> Option<i64> {
+    const DAY_MS: i64 = 86_400_000;
+    match interval {
+        "daily" => Some(base_ms + DAY_MS),
+        "weekly" => Some(base_ms + 7 * DAY_MS),
+        "monthly" => Some(base_ms + 30 * DAY_MS),
+        _ => None,
+    }
 }
 
 fn normalize_optional_text(value: Option<String>) -> Option<String> {
@@ -501,15 +548,42 @@ impl Database {
         Ok(())
     }
 
+    fn fetch_subtasks_for_todo(conn: &Connection, todo_id: i64) -> Result<Vec<Subtask>, String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, todo_id, title, completed, sort_order
+                 FROM subtasks
+                 WHERE todo_id = ?1
+                 ORDER BY COALESCE(sort_order, id) ASC, id ASC",
+            )
+            .map_err(|e| format!("Failed to prepare subtask query: {e}"))?;
+
+        let rows = stmt
+            .query_map(params![todo_id], row_to_subtask)
+            .map_err(|e| format!("Failed to query subtasks: {e}"))?;
+
+        let mut subtasks = Vec::new();
+        for row in rows {
+            subtasks.push(row.map_err(|e| format!("Failed to read subtask row: {e}"))?);
+        }
+        Ok(subtasks)
+    }
+
     fn fetch_todo_by_id(conn: &Connection, id: i64) -> Result<Option<Todo>, String> {
-        conn.query_row(
-            "SELECT id, title, notes, tag, priority, due_at, completed, recurring, sort_order, created_at
-             FROM todos WHERE id = ?1",
-            params![id],
-            row_to_todo,
-        )
-        .optional()
-        .map_err(|e| format!("Failed to fetch todo {id}: {e}"))
+        let mut todo = conn
+            .query_row(
+                "SELECT id, title, notes, tag, priority, due_at, completed, recurring, sort_order, created_at
+                 FROM todos WHERE id = ?1",
+                params![id],
+                row_to_todo,
+            )
+            .optional()
+            .map_err(|e| format!("Failed to fetch todo {id}: {e}"))?;
+
+        if let Some(ref mut item) = todo {
+            item.subtasks = Self::fetch_subtasks_for_todo(conn, item.id)?;
+        }
+        Ok(todo)
     }
 
     pub fn list_todos(&self) -> Result<Vec<Todo>, String> {
@@ -519,6 +593,8 @@ impl Database {
                 "SELECT id, title, notes, tag, priority, due_at, completed, recurring, sort_order, created_at
                  FROM todos
                  ORDER BY completed ASC,
+                          CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC,
+                          sort_order ASC,
                           priority DESC,
                           CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC,
                           due_at ASC,
@@ -533,7 +609,9 @@ impl Database {
 
         let mut todos = Vec::new();
         for row in rows {
-            todos.push(row.map_err(|e| format!("Failed to read todo row: {e}"))?);
+            let mut todo = row.map_err(|e| format!("Failed to read todo row: {e}"))?;
+            todo.subtasks = Self::fetch_subtasks_for_todo(&conn, todo.id)?;
+            todos.push(todo);
         }
         Ok(todos)
     }
@@ -546,13 +624,14 @@ impl Database {
         let priority = input.priority.unwrap_or(2).clamp(1, 3);
         let notes = normalize_optional_text(input.notes);
         let tag = normalize_optional_text(input.tag);
+        let recurring = normalize_recurring(input.recurring)?;
         let now = now_millis();
 
         let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
         conn.execute(
-            "INSERT INTO todos (title, notes, tag, priority, due_at, completed, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
-            params![title, notes, tag, priority, input.due_at, now],
+            "INSERT INTO todos (title, notes, tag, priority, due_at, completed, recurring, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
+            params![title, notes, tag, priority, input.due_at, recurring, now],
         )
         .map_err(|e| format!("Failed to add todo: {e}"))?;
 
@@ -569,14 +648,15 @@ impl Database {
         let priority = input.priority.clamp(1, 3);
         let notes = normalize_optional_text(input.notes);
         let tag = normalize_optional_text(input.tag);
+        let recurring = normalize_recurring(input.recurring)?;
 
         let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
         let changed = conn
             .execute(
                 "UPDATE todos
-                 SET title = ?1, notes = ?2, tag = ?3, priority = ?4, due_at = ?5
-                 WHERE id = ?6",
-                params![title, notes, tag, priority, input.due_at, input.id],
+                 SET title = ?1, notes = ?2, tag = ?3, priority = ?4, due_at = ?5, recurring = ?6
+                 WHERE id = ?7",
+                params![title, notes, tag, priority, input.due_at, recurring, input.id],
             )
             .map_err(|e| format!("Failed to update todo {}: {e}", input.id))?;
 
@@ -589,20 +669,61 @@ impl Database {
     }
 
     pub fn toggle_complete(&self, id: i64) -> Result<Todo, String> {
-        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
-        let changed = conn
-            .execute(
-                "UPDATE todos SET completed = CASE WHEN completed = 0 THEN 1 ELSE 0 END WHERE id = ?1",
-                params![id],
-            )
-            .map_err(|e| format!("Failed to toggle completion for todo {id}: {e}"))?;
+        let mut conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed to begin toggle transaction: {e}"))?;
 
-        if changed == 0 {
-            return Err(format!("Todo {id} not found"));
+        let existing = Self::fetch_todo_by_id(&tx, id)?
+            .ok_or_else(|| format!("Todo {id} not found"))?;
+        let was_completed = existing.completed;
+
+        tx.execute(
+            "UPDATE todos SET completed = CASE WHEN completed = 0 THEN 1 ELSE 0 END WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| format!("Failed to toggle completion for todo {id}: {e}"))?;
+
+        if !was_completed {
+            if let Some(ref interval) = existing.recurring {
+                let now = now_millis();
+                if let Some(next_due) = next_recurring_due(existing.due_at.unwrap_or(now), interval)
+                {
+                    tx.execute(
+                        "INSERT INTO todos (title, notes, tag, priority, due_at, completed, recurring, sort_order, created_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8)",
+                        params![
+                            existing.title,
+                            existing.notes,
+                            existing.tag,
+                            existing.priority,
+                            next_due,
+                            interval,
+                            existing.sort_order,
+                            now,
+                        ],
+                    )
+                    .map_err(|e| format!("Failed to create next recurring todo: {e}"))?;
+                    let next_todo_id = tx.last_insert_rowid();
+
+                    for sub in &existing.subtasks {
+                        tx.execute(
+                            "INSERT INTO subtasks (todo_id, title, completed, sort_order)
+                             VALUES (?1, ?2, 0, ?3)",
+                            params![next_todo_id, sub.title, sub.sort_order],
+                        )
+                        .map_err(|e| format!("Failed to copy subtask for recurring todo: {e}"))?;
+                    }
+                }
+            }
         }
 
-        Self::fetch_todo_by_id(&conn, id)?
-            .ok_or_else(|| format!("Todo {id} not found after toggle"))
+        let updated = Self::fetch_todo_by_id(&tx, id)?
+            .ok_or_else(|| format!("Todo {id} not found after toggle"))?;
+
+        tx.commit()
+            .map_err(|e| format!("Failed to commit toggle transaction: {e}"))?;
+        Ok(updated)
     }
 
     pub fn delete_todo(&self, id: i64) -> Result<(), String> {
@@ -614,6 +735,123 @@ impl Database {
             return Err(format!("Todo {id} not found"));
         }
         Ok(())
+    }
+
+    pub fn add_subtask(&self, todo_id: i64, title: &str) -> Result<Subtask, String> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            return Err("Subtask title cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        if Self::fetch_todo_by_id(&conn, todo_id)?.is_none() {
+            return Err(format!("Todo {todo_id} not found"));
+        }
+
+        let next_order: i64 = conn
+            .query_row(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM subtasks WHERE todo_id = ?1",
+                params![todo_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+
+        conn.execute(
+            "INSERT INTO subtasks (todo_id, title, completed, sort_order)
+             VALUES (?1, ?2, 0, ?3)",
+            params![todo_id, trimmed, next_order],
+        )
+        .map_err(|e| format!("Failed to add subtask: {e}"))?;
+
+        let id = conn.last_insert_rowid();
+        conn.query_row(
+            "SELECT id, todo_id, title, completed, sort_order FROM subtasks WHERE id = ?1",
+            params![id],
+            row_to_subtask,
+        )
+        .map_err(|e| format!("Failed to fetch inserted subtask {id}: {e}"))
+    }
+
+    pub fn toggle_subtask(&self, id: i64) -> Result<Subtask, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let changed = conn
+            .execute(
+                "UPDATE subtasks SET completed = CASE WHEN completed = 0 THEN 1 ELSE 0 END WHERE id = ?1",
+                params![id],
+            )
+            .map_err(|e| format!("Failed to toggle subtask {id}: {e}"))?;
+        if changed == 0 {
+            return Err(format!("Subtask {id} not found"));
+        }
+        conn.query_row(
+            "SELECT id, todo_id, title, completed, sort_order FROM subtasks WHERE id = ?1",
+            params![id],
+            row_to_subtask,
+        )
+        .map_err(|e| format!("Failed to fetch subtask {id}: {e}"))
+    }
+
+    pub fn delete_subtask(&self, id: i64) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let changed = conn
+            .execute("DELETE FROM subtasks WHERE id = ?1", params![id])
+            .map_err(|e| format!("Failed to delete subtask {id}: {e}"))?;
+        if changed == 0 {
+            return Err(format!("Subtask {id} not found"));
+        }
+        Ok(())
+    }
+
+    pub fn reorder_todos(&self, ordered_ids: Vec<i64>) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed to begin reorder transaction: {e}"))?;
+
+        for (index, id) in ordered_ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE todos SET sort_order = ?1 WHERE id = ?2",
+                params![index as i64, id],
+            )
+            .map_err(|e| format!("Failed to update sort_order for todo {id}: {e}"))?;
+        }
+
+        tx.commit()
+            .map_err(|e| format!("Failed to commit reorder transaction: {e}"))?;
+        Ok(())
+    }
+
+    pub fn list_due_todos(&self, now_ms: i64) -> Result<Vec<Todo>, String> {
+        let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, notes, tag, priority, due_at, completed, recurring, sort_order, created_at
+                 FROM todos
+                 WHERE completed = 0 AND due_at IS NOT NULL AND due_at <= ?1
+                 ORDER BY due_at ASC, priority DESC",
+            )
+            .map_err(|e| format!("Failed to prepare list_due_todos: {e}"))?;
+
+        let rows = stmt
+            .query_map(params![now_ms], row_to_todo)
+            .map_err(|e| format!("Failed to query due todos: {e}"))?;
+
+        let mut todos = Vec::new();
+        for row in rows {
+            todos.push(row.map_err(|e| format!("Failed to read due todo row: {e}"))?);
+        }
+        Ok(todos)
+    }
+
+    pub fn set_theme(&self, theme: &str) -> Result<String, String> {
+        let normalized = theme.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "dark" | "light" | "system" => {
+                let conn = self.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+                Self::write_setting(&conn, "theme", &normalized)?;
+                Ok(normalized)
+            }
+            _ => Err(format!("Invalid theme '{theme}' (expected dark, light, or system)")),
+        }
     }
 }
 
@@ -700,6 +938,7 @@ mod tests {
                 tag: Some("  chore  ".into()),
                 priority: Some(1),
                 due_at: Some(1000),
+                recurring: None,
             })
             .unwrap();
         assert_eq!(low.tag.as_deref(), Some("chore"));
@@ -711,6 +950,7 @@ mod tests {
                 tag: None,
                 priority: Some(3),
                 due_at: Some(2000),
+                recurring: None,
             })
             .unwrap();
         let high_sooner = db
@@ -720,6 +960,7 @@ mod tests {
                 tag: None,
                 priority: Some(3),
                 due_at: Some(1000),
+                recurring: None,
             })
             .unwrap();
         let high_nodue = db
@@ -729,6 +970,7 @@ mod tests {
                 tag: None,
                 priority: Some(99), // clamped to 3
                 due_at: None,
+                recurring: None,
             })
             .unwrap();
         assert_eq!(high_nodue.priority, 3);
@@ -754,6 +996,7 @@ mod tests {
                 tag: None,
                 priority: None,
                 due_at: None,
+                recurring: None,
             })
             .unwrap_err();
         assert!(err.contains("empty"));
@@ -769,6 +1012,7 @@ mod tests {
                 tag: Some("work".into()),
                 priority: None,
                 due_at: None,
+                recurring: None,
             })
             .unwrap();
         assert_eq!(todo.priority, 2);
@@ -782,6 +1026,7 @@ mod tests {
                 tag: Some("".into()),
                 priority: 3,
                 due_at: Some(5000),
+                recurring: Some("weekly".into()),
             })
             .unwrap();
         assert_eq!(updated.title, "Final report");
@@ -789,10 +1034,18 @@ mod tests {
         assert_eq!(updated.tag, None);
         assert_eq!(updated.priority, 3);
         assert_eq!(updated.due_at, Some(5000));
+        assert_eq!(updated.recurring.as_deref(), Some("weekly"));
 
         let toggled = db.toggle_complete(todo.id).unwrap();
         assert!(toggled.completed);
 
+        // Completing a weekly recurring todo spawns a next occurrence
+        let all = db.list_todos().unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(!all[0].completed);
+        assert_eq!(all[0].due_at, Some(5000 + 7 * 86_400_000));
+
+        db.delete_todo(all[0].id).unwrap();
         db.delete_todo(todo.id).unwrap();
         assert!(db.list_todos().unwrap().is_empty());
     }
@@ -832,5 +1085,127 @@ mod tests {
             .unwrap();
         assert_eq!(saved, vec!["KeePassXC", "Bitwarden"]);
         assert_eq!(db.get_excluded_apps().unwrap(), vec!["KeePassXC", "Bitwarden"]);
+    }
+
+    #[test]
+    fn manages_subtasks_and_cascades_on_todo_delete() {
+        let db = Database::new_in_memory().unwrap();
+        let todo = db
+            .add_todo(NewTodoInput {
+                title: "Parent".into(),
+                notes: None,
+                tag: None,
+                priority: None,
+                due_at: None,
+                recurring: None,
+            })
+            .unwrap();
+
+        let s1 = db.add_subtask(todo.id, "Step 1").unwrap();
+        let s2 = db.add_subtask(todo.id, "Step 2").unwrap();
+        let toggled = db.toggle_subtask(s1.id).unwrap();
+        assert!(toggled.completed);
+
+        let list = db.list_todos().unwrap();
+        assert_eq!(list[0].subtasks.len(), 2);
+        assert!(list[0].subtasks[0].completed);
+        assert!(!list[0].subtasks[1].completed);
+
+        db.delete_subtask(s2.id).unwrap();
+        assert_eq!(db.list_todos().unwrap()[0].subtasks.len(), 1);
+
+        db.delete_todo(todo.id).unwrap();
+        assert!(db.list_todos().unwrap().is_empty());
+    }
+
+    #[test]
+    fn spawns_next_occurrence_for_recurring_todo_with_reset_subtasks() {
+        let db = Database::new_in_memory().unwrap();
+        let todo = db
+            .add_todo(NewTodoInput {
+                title: "Daily standup".into(),
+                notes: None,
+                tag: Some("team".into()),
+                priority: Some(2),
+                due_at: Some(10_000),
+                recurring: Some("daily".into()),
+            })
+            .unwrap();
+        let sub = db.add_subtask(todo.id, "Check blockers").unwrap();
+        db.toggle_subtask(sub.id).unwrap();
+
+        db.toggle_complete(todo.id).unwrap();
+        let todos = db.list_todos().unwrap();
+        assert_eq!(todos.len(), 2);
+
+        let next = &todos[0];
+        assert!(!next.completed);
+        assert_eq!(next.due_at, Some(10_000 + 86_400_000));
+        assert_eq!(next.subtasks.len(), 1);
+        assert!(!next.subtasks[0].completed);
+    }
+
+    #[test]
+    fn reorders_todos_by_sort_order() {
+        let db = Database::new_in_memory().unwrap();
+        let t1 = db
+            .add_todo(NewTodoInput {
+                title: "First".into(),
+                notes: None,
+                tag: None,
+                priority: Some(1),
+                due_at: None,
+                recurring: None,
+            })
+            .unwrap();
+        let t2 = db
+            .add_todo(NewTodoInput {
+                title: "Second".into(),
+                notes: None,
+                tag: None,
+                priority: Some(3),
+                due_at: None,
+                recurring: None,
+            })
+            .unwrap();
+
+        // t2 starts first because priority=3 > 1, then reorder places t1 before t2
+        assert_eq!(db.list_todos().unwrap()[0].id, t2.id);
+        db.reorder_todos(vec![t1.id, t2.id]).unwrap();
+        let reordered = db.list_todos().unwrap();
+        assert_eq!(reordered[0].id, t1.id);
+        assert_eq!(reordered[1].id, t2.id);
+    }
+
+    #[test]
+    fn queries_due_todos_and_validates_theme() {
+        let db = Database::new_in_memory().unwrap();
+        let due = db
+            .add_todo(NewTodoInput {
+                title: "Due now".into(),
+                notes: None,
+                tag: None,
+                priority: Some(3),
+                due_at: Some(500),
+                recurring: None,
+            })
+            .unwrap();
+        db.add_todo(NewTodoInput {
+            title: "Future".into(),
+            notes: None,
+            tag: None,
+            priority: Some(2),
+            due_at: Some(5000),
+            recurring: None,
+        })
+        .unwrap();
+
+        let due_list = db.list_due_todos(1000).unwrap();
+        assert_eq!(due_list.len(), 1);
+        assert_eq!(due_list[0].id, due.id);
+
+        assert_eq!(db.set_theme("Light").unwrap(), "light");
+        assert_eq!(db.set_theme("system").unwrap(), "system");
+        assert!(db.set_theme("sepia").is_err());
     }
 }

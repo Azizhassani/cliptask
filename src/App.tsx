@@ -5,7 +5,7 @@ import {
   useAnimationControls,
   useReducedMotion,
 } from "framer-motion";
-import { CheckSquare, Clipboard, Settings, X } from "lucide-react";
+import { CheckSquare, Clipboard, Search, Settings, X } from "lucide-react";
 import { ClipPanel } from "@/components/ClipPanel";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { TodoPanel } from "@/components/TodoPanel";
@@ -18,12 +18,15 @@ import {
 } from "@/components/ui/tooltip";
 import {
   getHotkeyStatus,
+  getSettings,
   hideWindow,
   onHotkeyChanged,
+  onThemeChanged,
   onWindowShown,
   type HotkeyStatus,
 } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { applyTheme } from "@/lib/theme";
+import { cn, isEditableTarget } from "@/lib/utils";
 
 type ActiveTab = "clips" | "todos" | "settings";
 const TAB_ORDER: ActiveTab[] = ["clips", "todos", "settings"];
@@ -32,8 +35,12 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("clips");
   const [showSeq, setShowSeq] = useState(0);
   const [hotkeyStatus, setHotkeyStatus] = useState<HotkeyStatus | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [clipMatchCount, setClipMatchCount] = useState(0);
+  const [todoMatchCount, setTodoMatchCount] = useState(0);
 
   const dismissingRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const clipsTabRef = useRef<HTMLButtonElement>(null);
   const todosTabRef = useRef<HTMLButtonElement>(null);
   const settingsTabRef = useRef<HTMLButtonElement>(null);
@@ -41,6 +48,7 @@ export function App() {
   const panelControls = useAnimationControls();
   const prefersReducedMotion = useReducedMotion();
 
+  const searchInputId = useId();
   const clipsTabId = useId();
   const todosTabId = useId();
   const settingsTabId = useId();
@@ -84,12 +92,16 @@ export function App() {
 
   useEffect(() => {
     playShowAnimation();
+    void getSettings()
+      .then((s) => applyTheme(s.theme))
+      .catch(() => {});
     void getHotkeyStatus()
       .then(setHotkeyStatus)
       .catch(() => {});
 
-    let unlisten: (() => void) | undefined;
+    let unlistenShown: (() => void) | undefined;
     let unlistenHotkey: (() => void) | undefined;
+    let unlistenTheme: (() => void) | undefined;
     let active = true;
 
     void onWindowShown(() => {
@@ -102,29 +114,29 @@ export function App() {
         })
         .catch(() => {});
     }).then((fn) => {
-      if (active) {
-        unlisten = fn;
-      } else {
-        fn();
-      }
+      if (active) unlistenShown = fn;
+      else fn();
     });
 
     void onHotkeyChanged((status) => {
-      if (active) {
-        setHotkeyStatus(status);
-      }
+      if (active) setHotkeyStatus(status);
     }).then((fn) => {
-      if (active) {
-        unlistenHotkey = fn;
-      } else {
-        fn();
-      }
+      if (active) unlistenHotkey = fn;
+      else fn();
+    });
+
+    void onThemeChanged((theme) => {
+      if (active) applyTheme(theme);
+    }).then((fn) => {
+      if (active) unlistenTheme = fn;
+      else fn();
     });
 
     return () => {
       active = false;
-      if (unlisten) unlisten();
+      if (unlistenShown) unlistenShown();
       if (unlistenHotkey) unlistenHotkey();
+      if (unlistenTheme) unlistenTheme();
     };
   }, [playShowAnimation]);
 
@@ -148,6 +160,24 @@ export function App() {
           setActiveTab("settings");
           return;
         }
+        if (e.key.toLowerCase() === "f" && activeTab !== "settings") {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+          return;
+        }
+      }
+
+      if (
+        e.key === "/" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        activeTab !== "settings" &&
+        !isEditableTarget(e.target)
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
       }
 
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -158,35 +188,45 @@ export function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dismissPanel]);
+  }, [activeTab, dismissPanel]);
 
   function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
       const idx = TAB_ORDER.indexOf(activeTab);
       const delta = e.key === "ArrowRight" ? 1 : -1;
-      const next = TAB_ORDER[(idx + delta + TAB_ORDER.length) % TAB_ORDER.length];
+      const next =
+        TAB_ORDER[(idx + delta + TAB_ORDER.length) % TAB_ORDER.length];
       setActiveTab(next);
-      if (next === "clips") {
-        clipsTabRef.current?.focus();
-      } else if (next === "todos") {
-        todosTabRef.current?.focus();
+      if (next === "clips") clipsTabRef.current?.focus();
+      else if (next === "todos") todosTabRef.current?.focus();
+      else settingsTabRef.current?.focus();
+    }
+  }
+
+  function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (searchQuery) {
+        setSearchQuery("");
       } else {
-        settingsTabRef.current?.focus();
+        e.currentTarget.blur();
       }
     }
   }
+
+  const hasSearch = searchQuery.trim().length > 0;
 
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider delayDuration={300}>
         <motion.main
           animate={panelControls}
-          className="glass-panel flex h-screen flex-col overflow-hidden rounded-2xl border border-white/[0.11] text-[#f3f4f6]"
+          className="glass-panel flex h-screen flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] text-[var(--text-primary)]"
         >
           <header
             data-tauri-drag-region
-            className="flex items-center justify-between border-b border-white/[0.08] bg-[#151720]/75 px-4 py-3 backdrop-blur-md"
+            className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-header)] px-4 py-3 backdrop-blur-md"
           >
             <div
               data-tauri-drag-region
@@ -194,18 +234,21 @@ export function App() {
             >
               <div
                 data-tauri-drag-region
-                className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#8b5cf6]/20 text-[#a78bfa] ring-1 ring-[#8b5cf6]/35"
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-bright)] ring-1 ring-[var(--border-accent)]"
               >
                 <Clipboard className="pointer-events-none h-4 w-4" />
               </div>
               <div data-tauri-drag-region>
                 <h1
                   data-tauri-drag-region
-                  className="text-sm font-semibold tracking-tight text-[#f3f4f6]"
+                  className="text-sm font-semibold tracking-tight text-[var(--text-primary)]"
                 >
                   ClipTask
                 </h1>
-                <p data-tauri-drag-region className="text-[11px] text-[#8e93a4]">
+                <p
+                  data-tauri-drag-region
+                  className="text-[11px] text-[var(--text-muted)]"
+                >
                   Clipboard &amp; tasks
                 </p>
               </div>
@@ -216,7 +259,7 @@ export function App() {
                 role="tablist"
                 aria-label="ClipTask sections"
                 onKeyDown={handleTabKeyDown}
-                className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0a0b0f]/90 p-0.5"
+                className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-0.5"
               >
                 <button
                   ref={clipsTabRef}
@@ -228,21 +271,26 @@ export function App() {
                   tabIndex={activeTab === "clips" ? 0 : -1}
                   onClick={() => setActiveTab("clips")}
                   className={cn(
-                    "relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]",
+                    "relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
                     activeTab === "clips"
-                      ? "text-[#c4b5fd]"
-                      : "text-[#8e93a4] hover:text-[#f3f4f6]",
+                      ? "text-[var(--accent-bright)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                   )}
                 >
                   {activeTab === "clips" && (
                     <motion.span
                       layoutId="active-tab-pill"
                       transition={{ duration: 0.18, ease: "easeOut" }}
-                      className="absolute inset-0 rounded-md bg-[#8b5cf6]/25 ring-1 ring-[#8b5cf6]/40"
+                      className="absolute inset-0 rounded-md bg-[var(--accent-soft)] ring-1 ring-[var(--border-accent)]"
                     />
                   )}
                   <Clipboard className="relative z-10 h-3.5 w-3.5" />
                   <span className="relative z-10">Clips</span>
+                  {hasSearch && (
+                    <span className="relative z-10 rounded bg-[var(--bg-subtle)] px-1 text-[10px]">
+                      {clipMatchCount}
+                    </span>
+                  )}
                 </button>
 
                 <button
@@ -255,21 +303,26 @@ export function App() {
                   tabIndex={activeTab === "todos" ? 0 : -1}
                   onClick={() => setActiveTab("todos")}
                   className={cn(
-                    "relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]",
+                    "relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
                     activeTab === "todos"
-                      ? "text-[#c4b5fd]"
-                      : "text-[#8e93a4] hover:text-[#f3f4f6]",
+                      ? "text-[var(--accent-bright)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                   )}
                 >
                   {activeTab === "todos" && (
                     <motion.span
                       layoutId="active-tab-pill"
                       transition={{ duration: 0.18, ease: "easeOut" }}
-                      className="absolute inset-0 rounded-md bg-[#8b5cf6]/25 ring-1 ring-[#8b5cf6]/40"
+                      className="absolute inset-0 rounded-md bg-[var(--accent-soft)] ring-1 ring-[var(--border-accent)]"
                     />
                   )}
                   <CheckSquare className="relative z-10 h-3.5 w-3.5" />
                   <span className="relative z-10">Todos</span>
+                  {hasSearch && (
+                    <span className="relative z-10 rounded bg-[var(--bg-subtle)] px-1 text-[10px]">
+                      {todoMatchCount}
+                    </span>
+                  )}
                 </button>
 
                 <Tooltip>
@@ -285,17 +338,17 @@ export function App() {
                       tabIndex={activeTab === "settings" ? 0 : -1}
                       onClick={() => setActiveTab("settings")}
                       className={cn(
-                        "relative inline-flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]",
+                        "relative inline-flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
                         activeTab === "settings"
-                          ? "text-[#c4b5fd]"
-                          : "text-[#8e93a4] hover:text-[#f3f4f6]",
+                          ? "text-[var(--accent-bright)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                       )}
                     >
                       {activeTab === "settings" && (
                         <motion.span
                           layoutId="active-tab-pill"
                           transition={{ duration: 0.18, ease: "easeOut" }}
-                          className="absolute inset-0 rounded-md bg-[#8b5cf6]/25 ring-1 ring-[#8b5cf6]/40"
+                          className="absolute inset-0 rounded-md bg-[var(--accent-soft)] ring-1 ring-[var(--border-accent)]"
                         />
                       )}
                       <Settings className="relative z-10 h-3.5 w-3.5" />
@@ -322,6 +375,40 @@ export function App() {
             </div>
           </header>
 
+          {activeTab !== "settings" && (
+            <search className="border-b border-[var(--border-subtle)] bg-[var(--bg-header)]/50 px-4 py-2">
+              <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <label htmlFor={searchInputId} className="sr-only">
+                  Fuzzy search clips and todos
+                </label>
+                <input
+                  ref={searchInputRef}
+                  id={searchInputId}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Fuzzy search clips & tasks… (/)"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] pr-8 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors focus-visible:border-[var(--border-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-2 cursor-pointer rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </search>
+          )}
+
           <div
             id={clipsPanelId}
             role="tabpanel"
@@ -332,7 +419,12 @@ export function App() {
               activeTab === "clips" ? "flex" : "hidden",
             )}
           >
-            <ClipPanel isActive={activeTab === "clips"} resetSignal={showSeq} />
+            <ClipPanel
+              isActive={activeTab === "clips"}
+              resetSignal={showSeq}
+              searchQuery={searchQuery}
+              onMatchCountChange={setClipMatchCount}
+            />
           </div>
 
           <div
@@ -345,7 +437,12 @@ export function App() {
               activeTab === "todos" ? "flex" : "hidden",
             )}
           >
-            <TodoPanel isActive={activeTab === "todos"} resetSignal={showSeq} />
+            <TodoPanel
+              isActive={activeTab === "todos"}
+              resetSignal={showSeq}
+              searchQuery={searchQuery}
+              onMatchCountChange={setTodoMatchCount}
+            />
           </div>
 
           <div
@@ -361,78 +458,86 @@ export function App() {
             <SettingsPanel />
           </div>
 
-          <footer className="flex items-center justify-between border-t border-white/[0.06] bg-[#0a0b0f]/75 px-4 py-1.5 text-[11px] text-[#8e93a4]">
-            <div className="flex items-center gap-2.5">
+          <footer className="flex items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-footer)] px-4 py-1.5 text-[11px] text-[var(--text-muted)]">
+            <div className="flex items-center gap-2 overflow-hidden whitespace-nowrap">
               {activeTab === "settings" ? (
                 <span>
-                  <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                  <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
                     Ctrl+1/2/3
                   </kbd>{" "}
                   switch tabs
                 </span>
-              ) : (
+              ) : activeTab === "clips" ? (
                 <>
                   <span>
-                    <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
                       ↑↓
                     </kbd>{" "}
                     move
                   </span>
-                  {activeTab === "clips" ? (
-                    <>
-                      <span>
-                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                          Enter
-                        </kbd>{" "}
-                        copy
-                      </span>
-                      <span>
-                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                          P
-                        </kbd>{" "}
-                        pin
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span>
-                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                          Enter
-                        </kbd>{" "}
-                        done
-                      </span>
-                      <span>
-                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                          E
-                        </kbd>{" "}
-                        edit
-                      </span>
-                      <span>
-                        <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                          N
-                        </kbd>{" "}
-                        new
-                      </span>
-                    </>
-                  )}
                   <span>
-                    <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
-                      Del
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      Enter
                     </kbd>{" "}
-                    remove
+                    copy
+                  </span>
+                  <span>
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      P
+                    </kbd>{" "}
+                    pin
+                  </span>
+                  <span>
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      T
+                    </kbd>{" "}
+                    todo
+                  </span>
+                  <span>
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      /
+                    </kbd>{" "}
+                    find
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      Enter
+                    </kbd>{" "}
+                    done
+                  </span>
+                  <span>
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      E
+                    </kbd>{" "}
+                    edit
+                  </span>
+                  <span>
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      N
+                    </kbd>{" "}
+                    new
+                  </span>
+                  <span>
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      Alt+↑↓
+                    </kbd>{" "}
+                    order
                   </span>
                 </>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {hotkeyStatus?.active && hotkeyStatus.shortcut && (
-                <span className="hidden rounded border border-[#8b5cf6]/30 bg-[#8b5cf6]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#a78bfa] sm:inline">
+                <span className="hidden rounded border border-[var(--border-accent)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-bright)] sm:inline">
                   {hotkeyStatus.shortcut}
                 </span>
               )}
               <span>
-                <kbd className="rounded border border-white/10 bg-white/[0.05] px-1 py-0.5 font-mono text-[10px] text-[#f3f4f6]">
+                <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
                   Esc
                 </kbd>{" "}
                 hide

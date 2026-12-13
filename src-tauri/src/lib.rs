@@ -2,6 +2,7 @@ mod clipboard;
 mod commands;
 mod db;
 mod hotkey;
+mod notifications;
 mod tray;
 mod window;
 
@@ -20,7 +21,8 @@ pub fn run() {
     let hotkey_mgr = Arc::new(HotkeyManager::new());
 
     let mut builder = tauri::Builder::default()
-        .plugin(tauri_plugin_autostart::Builder::new().build());
+        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_notification::init());
 
     if !hotkey::is_wayland_session() {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
@@ -29,6 +31,7 @@ pub fn run() {
     let app = builder
         .setup(move |app| {
             let db_for_watcher = Arc::clone(&database);
+            let db_for_notifier = Arc::clone(&database);
             let configured_hotkey = database
                 .get_setting("hotkey")
                 .ok()
@@ -47,6 +50,7 @@ pub fn run() {
 
             window_ctrl.show(app.handle());
             hotkey_mgr.register(app.handle(), &configured_hotkey, Arc::clone(&window_ctrl));
+            notifications::start_due_notifier(app.handle().clone(), db_for_notifier);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -88,6 +92,13 @@ pub fn run() {
             commands::set_launch_on_boot,
             commands::get_capture_paused,
             commands::set_capture_paused,
+            commands::add_subtask,
+            commands::toggle_subtask,
+            commands::delete_subtask,
+            commands::reorder_todos,
+            commands::convert_clip_to_todo,
+            commands::set_theme,
+            commands::send_test_notification,
         ])
         .build(tauri::generate_context!())
         .expect("Error while building ClipTask");

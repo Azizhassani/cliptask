@@ -42,6 +42,16 @@ export async function onNewClip(
 }
 
 export type TodoPriority = 1 | 2 | 3;
+export type RecurringInterval = "daily" | "weekly" | "monthly";
+export type ThemePreference = "dark" | "light" | "system";
+
+export interface Subtask {
+  id: number;
+  todo_id: number;
+  title: string;
+  completed: boolean;
+  sort_order: number | null;
+}
 
 export interface Todo {
   id: number;
@@ -51,9 +61,10 @@ export interface Todo {
   priority: TodoPriority;
   due_at: number | null;
   completed: boolean;
-  recurring: string | null;
+  recurring: RecurringInterval | null;
   sort_order: number | null;
   created_at: number;
+  subtasks: Subtask[];
 }
 
 export interface NewTodoInput {
@@ -62,6 +73,7 @@ export interface NewTodoInput {
   tag?: string | null;
   priority?: TodoPriority;
   due_at?: number | null;
+  recurring?: RecurringInterval | null;
 }
 
 export interface UpdateTodoInput {
@@ -71,6 +83,7 @@ export interface UpdateTodoInput {
   tag?: string | null;
   priority: TodoPriority;
   due_at?: number | null;
+  recurring?: RecurringInterval | null;
 }
 
 export async function listTodos(): Promise<Todo[]> {
@@ -91,6 +104,29 @@ export async function toggleComplete(id: number): Promise<Todo> {
 
 export async function deleteTodo(id: number): Promise<void> {
   return invoke<void>("delete_todo", { id });
+}
+
+export async function addSubtask(
+  todoId: number,
+  title: string,
+): Promise<Subtask> {
+  return invoke<Subtask>("add_subtask", { todoId, title });
+}
+
+export async function toggleSubtask(id: number): Promise<Subtask> {
+  return invoke<Subtask>("toggle_subtask", { id });
+}
+
+export async function deleteSubtask(id: number): Promise<void> {
+  return invoke<void>("delete_subtask", { id });
+}
+
+export async function reorderTodos(orderedIds: number[]): Promise<void> {
+  return invoke<void>("reorder_todos", { orderedIds });
+}
+
+export async function convertClipToTodo(clipId: number): Promise<Todo> {
+  return invoke<Todo>("convert_clip_to_todo", { clipId });
 }
 
 export interface HotkeyStatus {
@@ -120,7 +156,7 @@ export interface AppSettings {
   excluded_apps: string[];
   hotkey: string;
   launch_on_boot: boolean;
-  theme: string;
+  theme: ThemePreference;
 }
 
 export async function getSettings(): Promise<AppSettings> {
@@ -171,6 +207,30 @@ export async function onHotkeyChanged(
   handler: (status: HotkeyStatus) => void,
 ): Promise<UnlistenFn> {
   return listen<HotkeyStatus>("hotkey:changed", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function setTheme(theme: ThemePreference): Promise<ThemePreference> {
+  return invoke<ThemePreference>("set_theme", { theme });
+}
+
+export async function sendTestNotification(): Promise<void> {
+  return invoke<void>("send_test_notification");
+}
+
+export async function onTodosChanged(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  return listen<unknown>("todos:changed", () => {
+    handler();
+  });
+}
+
+export async function onThemeChanged(
+  handler: (theme: ThemePreference) => void,
+): Promise<UnlistenFn> {
+  return listen<ThemePreference>("theme:changed", (event) => {
     handler(event.payload);
   });
 }

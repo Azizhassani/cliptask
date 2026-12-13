@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
-import { ClipboardList } from "lucide-react";
+import Fuse from "fuse.js";
+import { ClipboardList, Search } from "lucide-react";
 import { ClipItem } from "@/components/ClipItem";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
+  convertClipToTodo,
   copyClip,
   deleteClip,
   getCapturePaused,
@@ -22,17 +24,26 @@ import { cn, isEditableTarget } from "@/lib/utils";
 interface ClipPanelProps {
   isActive: boolean;
   resetSignal: number;
+  searchQuery: string;
+  onMatchCountChange?: (count: number) => void;
 }
 
-export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
+export function ClipPanel({
+  isActive,
+  resetSignal,
+  searchQuery,
+  onMatchCountChange,
+}: ClipPanelProps) {
   const [clips, setClips] = useState<Clip[]>([]);
   const [historyLimit, setHistoryLimit] = useState<number>(20);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [copiedClipId, setCopiedClipId] = useState<number | null>(null);
+  const [convertedClipId, setConvertedClipId] = useState<number | null>(null);
   const [capturePaused, setCapturePausedState] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const convertTimerRef = useRef<number | null>(null);
 
   const refreshClips = useCallback(async () => {
     try {
@@ -96,20 +107,48 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (convertTimerRef.current !== null) {
+        window.clearTimeout(convertTimerRef.current);
+      }
     };
   }, [refreshClips]);
 
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [resetSignal]);
+  const fuse = useMemo(
+    () =>
+      new Fuse(clips, {
+        keys: [
+          { name: "content", weight: 2 },
+          { name: "preview", weight: 1.5 },
+          { name: "content_type", weight: 0.7 },
+          { name: "source_app", weight: 0.7 },
+        ],
+        threshold: 0.38,
+        ignoreLocation: true,
+      }),
+    [clips],
+  );
+
+  const trimmedQuery = searchQuery.trim();
+  const visibleClips = useMemo(() => {
+    if (!trimmedQuery) return clips;
+    return fuse.search(trimmedQuery).map((res) => res.item);
+  }, [clips, fuse, trimmedQuery]);
 
   useEffect(() => {
-    if (clips.length === 0) {
+    onMatchCountChange?.(visibleClips.length);
+  }, [visibleClips.length, onMatchCountChange]);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [resetSignal, trimmedQuery]);
+
+  useEffect(() => {
+    if (visibleClips.length === 0) {
       setSelectedIndex(0);
-    } else if (selectedIndex >= clips.length) {
-      setSelectedIndex(clips.length - 1);
+    } else if (selectedIndex >= visibleClips.length) {
+      setSelectedIndex(visibleClips.length - 1);
     }
-  }, [clips.length, selectedIndex]);
+  }, [visibleClips.length, selectedIndex]);
 
   const handleCopy = useCallback(async (id: number) => {
     try {
@@ -139,6 +178,22 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
     [refreshClips],
   );
 
+  const handleConvertToTodo = useCallback(async (id: number) => {
+    try {
+      await convertClipToTodo(id);
+      setConvertedClipId(id);
+      if (convertTimerRef.current !== null) {
+        window.clearTimeout(convertTimerRef.current);
+      }
+      convertTimerRef.current = window.setTimeout(() => {
+        setConvertedClipId(null);
+      }, 1400);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const handleDelete = useCallback(async (id: number) => {
     try {
       await deleteClip(id);
@@ -156,13 +211,13 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
       if (e.defaultPrevented || e.isComposing) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
-      if (clips.length === 0) return;
+      if (visibleClips.length === 0) return;
 
-      const currentClip = clips[selectedIndex];
+      const currentClip = visibleClips[selectedIndex];
 
       if (e.key === "ArrowDown" || e.key === "j") {
         e.preventDefault();
-        setSelectedIndex((prev) => Math.min(prev + 1, clips.length - 1));
+        setSelectedIndex((prev) => Math.min(prev + 1, visibleClips.length - 1));
       } else if (e.key === "ArrowUp" || e.key === "k") {
         e.preventDefault();
         setSelectedIndex((prev) => Math.max(prev - 1, 0));
@@ -174,6 +229,9 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
       } else if ((e.key === "p" || e.key === "P") && currentClip) {
         e.preventDefault();
         void handleTogglePin(currentClip.id);
+      } else if ((e.key === "t" || e.key === "T") && currentClip) {
+        e.preventDefault();
+        void handleConvertToTodo(currentClip.id);
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         currentClip
@@ -187,10 +245,11 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     isActive,
-    clips,
+    visibleClips,
     selectedIndex,
     handleCopy,
     handleTogglePin,
+    handleConvertToTodo,
     handleDelete,
   ]);
 
@@ -209,7 +268,7 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-2.5">
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2">
         <button
           type="button"
           onClick={() => void handleTogglePause()}
@@ -219,7 +278,7 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
               ? "Resume clipboard capture"
               : "Pause clipboard capture"
           }
-          className="inline-flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-xs text-[#8e93a4] transition-colors hover:bg-white/[0.05] hover:text-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]"
+          className="inline-flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <span
             className={cn(
@@ -247,7 +306,7 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
         <div
           role="status"
           aria-live="polite"
-          className="mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+          className="mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
         >
           {error}
         </div>
@@ -258,33 +317,38 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="skeleton-pulse rounded-xl border border-white/[0.06] bg-[#151720]/70 p-3"
+              className="skeleton-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
             >
               <div className="mb-2.5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <div className="h-6 w-6 rounded-md bg-white/[0.08]" />
-                  <div className="h-4 w-12 rounded-md bg-white/[0.08]" />
+                  <div className="h-6 w-6 rounded-md bg-[var(--bg-subtle)]" />
+                  <div className="h-4 w-12 rounded-md bg-[var(--bg-subtle)]" />
                 </div>
-                <div className="h-3 w-10 rounded bg-white/[0.06]" />
+                <div className="h-3 w-10 rounded bg-[var(--bg-subtle)]" />
               </div>
               <div className="space-y-1.5">
-                <div className="h-3.5 w-11/12 rounded bg-white/[0.07]" />
-                <div className="h-3.5 w-3/4 rounded bg-white/[0.05]" />
+                <div className="h-3.5 w-11/12 rounded bg-[var(--bg-subtle)]" />
+                <div className="h-3.5 w-3/4 rounded bg-[var(--bg-subtle)]" />
               </div>
             </div>
           ))}
         </div>
-      ) : clips.length === 0 ? (
+      ) : visibleClips.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-          <div className="relative mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#8b5cf6]/30 bg-[#151720]/90 text-[#a78bfa] shadow-[0_0_28px_rgba(139,92,246,0.22)]">
-            <ClipboardList className="h-5 w-5" />
+          <div className="relative mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-accent)] bg-[var(--bg-card)] text-[var(--accent-bright)] shadow-[0_0_28px_rgba(139,92,246,0.18)]">
+            {trimmedQuery ? (
+              <Search className="h-5 w-5" />
+            ) : (
+              <ClipboardList className="h-5 w-5" />
+            )}
           </div>
-          <p className="text-sm font-medium text-[#f3f4f6]">
-            No clips captured yet
+          <p className="text-sm font-medium text-[var(--text-primary)]">
+            {trimmedQuery ? "No matching clips" : "No clips captured yet"}
           </p>
-          <p className="mt-1 max-w-[260px] text-xs leading-relaxed text-[#8e93a4]">
-            Copy text, a link, code, or an image anywhere on your desktop and it
-            will appear here automatically.
+          <p className="mt-1 max-w-[260px] text-xs leading-relaxed text-[var(--text-muted)]">
+            {trimmedQuery
+              ? `Nothing in your clipboard history matched "${trimmedQuery}".`
+              : "Copy text, a link, code, or an image anywhere on your desktop and it will appear here automatically."}
           </p>
         </div>
       ) : (
@@ -295,15 +359,17 @@ export function ClipPanel({ isActive, resetSignal }: ClipPanelProps) {
             className="flex flex-col gap-2.5 p-4"
           >
             <AnimatePresence mode="popLayout" initial={false}>
-              {clips.map((clip, index) => (
+              {visibleClips.map((clip, index) => (
                 <ClipItem
                   key={clip.id}
                   clip={clip}
                   isSelected={index === selectedIndex}
                   copiedFeedback={copiedClipId === clip.id}
+                  convertedFeedback={convertedClipId === clip.id}
                   onSelect={() => setSelectedIndex(index)}
                   onCopy={handleCopy}
                   onTogglePin={handleTogglePin}
+                  onConvertToTodo={handleConvertToTodo}
                   onDelete={handleDelete}
                 />
               ))}

@@ -7,12 +7,17 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  Bell,
   History,
   Info,
   Keyboard,
+  Monitor,
+  Moon,
+  Palette,
   Power,
   RotateCcw,
   Shield,
+  Sun,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -25,13 +30,19 @@ import {
   getSettings,
   onCapturePaused,
   onHotkeyChanged,
+  onThemeChanged,
+  sendTestNotification,
   setCapturePaused,
   setExcludedApps,
   setHistoryLimit,
   setHotkey,
   setLaunchOnBoot,
+  setTheme,
   type HotkeyStatus,
+  type ThemePreference,
 } from "@/lib/api";
+import { applyTheme, useSystemColorScheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 
 const DEFAULT_EXCLUDED_APPS = ["keepassxc", "bitwarden", "1password"];
 const HISTORY_PRESETS = [20, 50, 100];
@@ -75,9 +86,13 @@ export function SettingsPanel() {
   const excludeId = useId();
   const autostartId = useId();
 
+  const systemScheme = useSystemColorScheme();
+
   const [loading, setLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [theme, setThemeState] = useState<ThemePreference>("dark");
 
   const [capturePaused, setCapturePausedState] = useState(false);
   const [excludedApps, setExcludedAppsState] = useState<string[]>(
@@ -103,6 +118,8 @@ export function SettingsPanel() {
         getCapturePaused(),
         getHotkeyStatus(),
       ]);
+      setThemeState(settings.theme);
+      applyTheme(settings.theme);
       setHistoryLimitInput(String(settings.history_limit));
       setExcludedAppsState(settings.excluded_apps);
       setHotkeyInput(settings.hotkey);
@@ -122,6 +139,7 @@ export function SettingsPanel() {
 
     let unlistenPaused: (() => void) | undefined;
     let unlistenHotkey: (() => void) | undefined;
+    let unlistenTheme: (() => void) | undefined;
     let active = true;
 
     void onCapturePaused((paused) => {
@@ -138,10 +156,21 @@ export function SettingsPanel() {
       else fn();
     });
 
+    void onThemeChanged((nextTheme) => {
+      if (active) {
+        setThemeState(nextTheme);
+        applyTheme(nextTheme);
+      }
+    }).then((fn) => {
+      if (active) unlistenTheme = fn;
+      else fn();
+    });
+
     return () => {
       active = false;
       if (unlistenPaused) unlistenPaused();
       if (unlistenHotkey) unlistenHotkey();
+      if (unlistenTheme) unlistenTheme();
     };
   }, [loadAll]);
 
@@ -175,6 +204,17 @@ export function SettingsPanel() {
     window.setTimeout(() => {
       setStatusMessage((prev) => (prev === msg ? null : prev));
     }, 2400);
+  }
+
+  async function handleSelectTheme(next: ThemePreference) {
+    try {
+      const saved = await setTheme(next);
+      setThemeState(saved);
+      applyTheme(saved);
+      flashStatus(`Theme set to ${saved}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   async function handleTogglePause(checked: boolean) {
@@ -289,18 +329,41 @@ export function SettingsPanel() {
     }
   }
 
+  async function handleTestNotification() {
+    try {
+      await sendTestNotification();
+      flashStatus("Sent test notification.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex flex-1 flex-col gap-3 p-4" aria-busy="true">
         {[0, 1, 2].map((idx) => (
           <div
             key={idx}
-            className="skeleton-pulse h-24 rounded-xl border border-white/[0.06] bg-[#151720]/70"
+            className="skeleton-pulse h-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]"
           />
         ))}
       </div>
     );
   }
+
+  const themeOptions: Array<{
+    value: ThemePreference;
+    label: string;
+    Icon: typeof Moon;
+  }> = [
+    { value: "dark", label: "Dark", Icon: Moon },
+    { value: "light", label: "Light", Icon: Sun },
+    {
+      value: "system",
+      label: `System (${systemScheme})`,
+      Icon: Monitor,
+    },
+  ];
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -310,8 +373,8 @@ export function SettingsPanel() {
           aria-live="polite"
           className={
             error
-              ? "mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-              : "mx-4 mt-3 rounded-lg border border-[#8b5cf6]/35 bg-[#8b5cf6]/15 px-3 py-2 text-xs text-[#c4b5fd]"
+              ? "mx-4 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+              : "mx-4 mt-3 rounded-lg border border-[var(--border-accent)] bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent-bright)]"
           }
         >
           {error ?? statusMessage}
@@ -320,24 +383,62 @@ export function SettingsPanel() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-3 p-4">
+          {/* Appearance */}
+          <div className="glass-card rounded-xl border border-[var(--border-subtle)] p-3.5">
+            <div className="mb-2.5 flex items-center gap-2">
+              <Palette className="h-4 w-4 text-[var(--accent-bright)]" />
+              <h2 className="text-xs font-semibold tracking-wide text-[var(--text-primary)] uppercase">
+                Appearance
+              </h2>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Theme preference"
+              className="grid grid-cols-3 gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-inset)] p-1"
+            >
+              {themeOptions.map(({ value, label, Icon }) => {
+                const selected = theme === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => void handleSelectTheme(value)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
+                      selected
+                        ? "bg-[var(--accent-soft)] text-[var(--accent-bright)] ring-1 ring-[var(--border-accent)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Privacy & Exclusion */}
-          <div className="glass-card rounded-xl border border-white/[0.08] p-3.5">
+          <div className="glass-card rounded-xl border border-[var(--border-subtle)] p-3.5">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-[#a78bfa]" />
-                <h2 className="text-xs font-semibold tracking-wide text-[#f3f4f6] uppercase">
+                <Shield className="h-4 w-4 text-[var(--accent-bright)]" />
+                <h2 className="text-xs font-semibold tracking-wide text-[var(--text-primary)] uppercase">
                   Privacy &amp; Capture
                 </h2>
               </div>
               {capturePaused && <Badge variant="default">Paused</Badge>}
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-[#0a0b0f]/75 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2.5">
               <label htmlFor={pauseId} className="cursor-pointer">
-                <span className="block text-xs font-medium text-[#f3f4f6]">
+                <span className="block text-xs font-medium text-[var(--text-primary)]">
                   Pause clipboard capture
                 </span>
-                <span className="block text-[11px] text-[#8e93a4]">
+                <span className="block text-[11px] text-[var(--text-muted)]">
                   Temporarily ignore all copied items on desktop
                 </span>
               </label>
@@ -355,7 +456,7 @@ export function SettingsPanel() {
               <div className="mb-1.5 flex items-center justify-between">
                 <label
                   htmlFor={excludeId}
-                  className="text-xs font-medium text-[#f3f4f6]"
+                  className="text-xs font-medium text-[var(--text-primary)]"
                 >
                   Excluded window classes
                 </label>
@@ -373,21 +474,21 @@ export function SettingsPanel() {
 
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {excludedApps.length === 0 ? (
-                  <span className="text-[11px] text-[#8e93a4]">
+                  <span className="text-[11px] text-[var(--text-muted)]">
                     No excluded apps configured.
                   </span>
                 ) : (
                   excludedApps.map((appName) => (
                     <span
                       key={appName}
-                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0a0b0f] px-2 py-0.5 text-[11px] text-[#f3f4f6]"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-inset)] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
                     >
                       {appName}
                       <button
                         type="button"
                         aria-label={`Remove ${appName}`}
                         onClick={() => void handleRemoveExcludedApp(appName)}
-                        className="cursor-pointer rounded text-[#8e93a4] hover:text-red-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8b5cf6]"
+                        className="cursor-pointer rounded text-[var(--text-muted)] hover:text-red-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -412,25 +513,26 @@ export function SettingsPanel() {
                 </Button>
               </form>
 
-              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-[#8e93a4]">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#a78bfa]" />
+              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-bright)]" />
                 <span>
-                  Matches X11/XWayland <code className="text-[#f3f4f6]">WM_CLASS</code>{" "}
+                  Matches X11/XWayland{" "}
+                  <code className="text-[var(--text-primary)]">WM_CLASS</code>{" "}
                   and skips Wayland{" "}
-                  <code className="text-[#f3f4f6]">secret</code> password hints
-                  automatically. Native Wayland apps hide window classes from
-                  clients—use <strong>Pause capture</strong> above when copying
-                  from them.
+                  <code className="text-[var(--text-primary)]">secret</code>{" "}
+                  password hints automatically. Native Wayland apps hide window
+                  classes from clients—use <strong>Pause capture</strong> above
+                  when copying from them.
                 </span>
               </p>
             </div>
           </div>
 
           {/* Clipboard History */}
-          <div className="glass-card rounded-xl border border-white/[0.08] p-3.5">
+          <div className="glass-card rounded-xl border border-[var(--border-subtle)] p-3.5">
             <div className="mb-2.5 flex items-center gap-2">
-              <History className="h-4 w-4 text-[#a78bfa]" />
-              <h2 className="text-xs font-semibold tracking-wide text-[#f3f4f6] uppercase">
+              <History className="h-4 w-4 text-[var(--accent-bright)]" />
+              <h2 className="text-xs font-semibold tracking-wide text-[var(--text-primary)] uppercase">
                 Clipboard History
               </h2>
             </div>
@@ -441,7 +543,7 @@ export function SettingsPanel() {
             >
               <label
                 htmlFor={limitId}
-                className="text-xs text-[#8e93a4] whitespace-nowrap"
+                className="text-xs whitespace-nowrap text-[var(--text-muted)]"
               >
                 Max unpinned
               </label>
@@ -478,17 +580,17 @@ export function SettingsPanel() {
                 Save
               </Button>
             </form>
-            <p className="mt-2 text-[11px] text-[#8e93a4]">
+            <p className="mt-2 text-[11px] text-[var(--text-muted)]">
               Pinned clips are never removed when trimming history.
             </p>
           </div>
 
           {/* Global Hotkey */}
-          <div className="glass-card rounded-xl border border-white/[0.08] p-3.5">
+          <div className="glass-card rounded-xl border border-[var(--border-subtle)] p-3.5">
             <div className="mb-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Keyboard className="h-4 w-4 text-[#a78bfa]" />
-                <h2 className="text-xs font-semibold tracking-wide text-[#f3f4f6] uppercase">
+                <Keyboard className="h-4 w-4 text-[var(--accent-bright)]" />
+                <h2 className="text-xs font-semibold tracking-wide text-[var(--text-primary)] uppercase">
                   Global Hotkey
                 </h2>
               </div>
@@ -534,15 +636,17 @@ export function SettingsPanel() {
             </form>
 
             {hotkeyStatus?.shortcut && (
-              <p className="mt-2 text-[11px] text-[#8e93a4]">
+              <p className="mt-2 text-[11px] text-[var(--text-muted)]">
                 Active binding:{" "}
-                <code className="text-[#c4b5fd]">{hotkeyStatus.shortcut}</code>
+                <code className="text-[var(--accent-bright)]">
+                  {hotkeyStatus.shortcut}
+                </code>
               </p>
             )}
 
             {hotkeyStatus?.backend === "wayland-portal" && (
-              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-[#8e93a4]">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#a78bfa]" />
+              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-bright)]" />
                 <span>
                   GNOME Wayland portal v1 stores your preferred trigger on first
                   bind; to change an already-authorized shortcut, update it in{" "}
@@ -552,33 +656,55 @@ export function SettingsPanel() {
             )}
           </div>
 
-          {/* System / Autostart */}
-          <div className="glass-card rounded-xl border border-white/[0.08] p-3.5">
+          {/* System / Autostart & Notifications */}
+          <div className="glass-card rounded-xl border border-[var(--border-subtle)] p-3.5">
             <div className="mb-2.5 flex items-center gap-2">
-              <Power className="h-4 w-4 text-[#a78bfa]" />
-              <h2 className="text-xs font-semibold tracking-wide text-[#f3f4f6] uppercase">
+              <Power className="h-4 w-4 text-[var(--accent-bright)]" />
+              <h2 className="text-xs font-semibold tracking-wide text-[var(--text-primary)] uppercase">
                 System
               </h2>
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-[#0a0b0f]/75 px-3 py-2.5">
-              <label htmlFor={autostartId} className="cursor-pointer">
-                <span className="block text-xs font-medium text-[#f3f4f6]">
-                  Launch on boot
-                </span>
-                <span className="block text-[11px] text-[#8e93a4]">
-                  Writes an XDG autostart entry in ~/.config/autostart
-                </span>
-              </label>
-              <input
-                id={autostartId}
-                type="checkbox"
-                role="switch"
-                checked={launchOnBoot}
-                disabled={togglingAutostart}
-                onChange={(e) => void handleToggleAutostart(e.target.checked)}
-                className="toggle-switch"
-              />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2.5">
+                <label htmlFor={autostartId} className="cursor-pointer">
+                  <span className="block text-xs font-medium text-[var(--text-primary)]">
+                    Launch on boot
+                  </span>
+                  <span className="block text-[11px] text-[var(--text-muted)]">
+                    Writes an XDG autostart entry in ~/.config/autostart
+                  </span>
+                </label>
+                <input
+                  id={autostartId}
+                  type="checkbox"
+                  role="switch"
+                  checked={launchOnBoot}
+                  disabled={togglingAutostart}
+                  onChange={(e) => void handleToggleAutostart(e.target.checked)}
+                  className="toggle-switch"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2.5">
+                <div>
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                    <Bell className="h-3.5 w-3.5 text-[var(--accent-bright)]" />
+                    Due-todo notifications
+                  </span>
+                  <span className="block text-[11px] text-[var(--text-muted)]">
+                    Alerts every minute when an open task reaches its due date
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleTestNotification()}
+                >
+                  Send test
+                </Button>
+              </div>
             </div>
           </div>
         </div>
